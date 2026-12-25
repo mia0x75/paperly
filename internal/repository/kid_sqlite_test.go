@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -21,18 +22,55 @@ func newTestKid(name, code string) *domain.Kid {
 	}
 }
 
+func TestGradeYearProfileChanges(t *testing.T) {
+	ctx, db := t.Context(), openTestDB(t)
+	r := NewKidRepoSQLite(db)
+	year := domain.CurrentSchoolYear(time.Now())
+	id, err := r.Insert(ctx, newTestKid("小明", "test1234"))
+	require.NoError(t, err)
+	check := func(want int) {
+		t.Helper()
+		k, err := r.GetByID(ctx, id)
+		require.NoError(t, err)
+		require.Equal(t, want, k.GradeYear)
+	}
+	check(year)
+	_, err = db.Write().ExecContext(ctx, `UPDATE kids SET grade_year=? WHERE id=?`, year-1, id)
+	require.NoError(t, err)
+	k := &domain.Kid{ID: id, Name: "改名", Grade: 9}
+	require.NoError(t, r.Update(ctx, k))
+	check(year - 1)
+	require.NoError(t, r.SoftDelete(ctx, id))
+	require.NoError(t, r.Restore(ctx, id))
+	check(year)
+	_, err = db.Write().ExecContext(ctx, `UPDATE kids SET grade_year=? WHERE id=?`, year-1, id)
+	require.NoError(t, err)
+	k.Grade = 8
+	require.NoError(t, r.Update(ctx, k))
+	check(year)
+}
+
 func TestAdvanceGradePreservesProfile(t *testing.T) {
 	ctx := t.Context()
 	r := NewKidRepoSQLite(openTestDB(t))
 	id, err := r.Insert(ctx, newTestKid("新名字", "test1234"))
 	require.NoError(t, err)
-	require.NoError(t, r.AdvanceGrade(ctx, id, 9, 10))
-	require.ErrorIs(t, r.AdvanceGrade(ctx, id, 9, 13), domain.ErrNotFound)
+	year := domain.CurrentSchoolYear(time.Now())
+	require.ErrorIs(t, r.AdvanceGrade(ctx, id, 9, year-1, 10, year), domain.ErrNotFound)
+	require.NoError(t, r.AdvanceGrade(ctx, id, 9, year, 10, year+1))
+	require.ErrorIs(t, r.AdvanceGrade(ctx, id, 9, year+1, 13, year+5), domain.ErrNotFound)
 	k, err := r.GetByID(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, "新名字", k.Name)
 	require.Equal(t, 10, k.Grade)
+	require.Equal(t, year+1, k.GradeYear)
 	require.Equal(t, domain.KidStatusActive, k.Status)
+	require.NoError(t, r.AdvanceGrade(ctx, id, 10, year+1, 13, year+4))
+	k, err = r.GetByID(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, domain.KidStatusGraduated, k.Status)
+	require.Equal(t, 12, k.Grade)
+	require.Equal(t, year+4, k.GradeYear)
 }
 
 func TestKidRepoInsertGetRoundTrip(t *testing.T) {

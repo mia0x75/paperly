@@ -15,11 +15,25 @@ const (
 )
 
 func mkActiveKid(grade int) map[int64]*domain.Kid {
-	return map[int64]*domain.Kid{7: {ID: 7, Name: "小明", Grade: grade, Status: domain.KidStatusActive}}
+	return map[int64]*domain.Kid{7: {ID: 7, Name: "小明", Grade: grade, GradeYear: 2025, Status: domain.KidStatusActive}}
+}
+
+func TestAdvanceGradeAlreadyConfirmed(t *testing.T) {
+	deps := testDeps()
+	kids := &fakeKidStore{kids: mkActiveKid(7)}
+	n := &fakeNotifier{}
+	deps.Kids, deps.Notify = kids, n
+	for _, year := range []int{0, 2026, 2027} {
+		kids.kids[7].GradeYear = year
+		err := handleAdvanceGrade(t.Context(), deps, &domain.Task{Detail: det7Grad7Target8})
+		requireSkipped(t, err, "grade year not due")
+	}
+	require.Empty(t, n.calls)
 }
 
 func TestAdvanceGradePromotesGrade(t *testing.T) {
 	kids := &fakeKidStore{kids: mkActiveKid(7)}
+	kids.kids[7].GradeYear = 2024
 	notifier := &fakeNotifier{}
 	deps := testDeps()
 	deps.Kids = kids
@@ -30,7 +44,8 @@ func TestAdvanceGradePromotesGrade(t *testing.T) {
 	require.NoError(t, err, "grade=7 的学生应正常推进")
 
 	require.Len(t, kids.updates, 1, "改 grade")
-	// current school year 2026 - enrolled_year 2025 = 1; target 8 + 1 = 9.
+	require.Equal(t, 2026, kids.updates[0].GradeYear)
+	requireSkipped(t, handleAdvanceGrade(t.Context(), deps, &domain.Task{Detail: det7Grad7Target8}), "grade manually overridden by parent")
 	require.Equal(t, 9, kids.updates[0].Grade)
 	require.Empty(t, kids.graduated, "≤12 不毕业")
 	require.Len(t, notifier.calls, 2, "推进成功通知 + 初三科目提醒")
@@ -77,7 +92,9 @@ func TestAdvanceGradeNoGrade9ReminderAtOtherGrades(t *testing.T) {
 	const det = `{"kid_id":7,"enrolled_year":2025,"enrolled_grade":6,"target_grade":7}`
 	notifier := &fakeNotifier{}
 	deps := testDeps()
-	deps.Kids = &fakeKidStore{kids: mkActiveKid(6)}
+	kids := mkActiveKid(6)
+	kids[7].GradeYear = 2024
+	deps.Kids = &fakeKidStore{kids: kids}
 	deps.Notify = notifier
 
 	err := handleAdvanceGrade(context.Background(), deps,
@@ -112,6 +129,7 @@ func TestAdvanceGradeGrade7Reminder(t *testing.T) {
 
 func TestAdvanceGradeGraduatesWhenRawTargetOver12(t *testing.T) {
 	kids := &fakeKidStore{kids: mkActiveKid(12)}
+	kids.kids[7].GradeYear = 2024
 	notifier := &fakeNotifier{}
 	deps := testDeps()
 	deps.Kids = kids
@@ -124,6 +142,7 @@ func TestAdvanceGradeGraduatesWhenRawTargetOver12(t *testing.T) {
 	require.Equal(t, []int64{7}, kids.graduated, "raw_target=14>12 应毕业")
 	require.Empty(t, kids.updates, "毕业不改 grade")
 	require.Len(t, notifier.calls, 1, "毕业同样通知家长")
+	require.Contains(t, notifier.calls[0].body, "毕业")
 	require.Equal(t, domain.MessageKindGradeAdvanced, notifier.calls[0].kind)
 	require.Empty(t, notifier.kidCalls, "毕业不是年级更新，不通知孩子")
 }

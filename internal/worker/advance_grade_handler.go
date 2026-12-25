@@ -33,10 +33,7 @@ func parseAdvanceGradeDetail(raw string) (advanceGradeDetail, error) {
 
 // kind=2 grade advance.
 //
-// Idempotency gate (single source of truth): advance only when kids.grade == enrolled_grade,
-// otherwise skip, respecting a manual parent edit in either direction. raw_target =
-// target_grade + (current school year - enrolled_year); ≤12 changes grade, >12 graduates (grade
-// stays 12).
+// Recompute from the persisted school year, even for tasks queued before migration.
 //
 // Execution is stepwise (change kids → send notice → Worker sets done), with no three-table
 // transaction; the idempotency gate ensures a rerun or duplicate enqueue never advances twice.
@@ -62,8 +59,12 @@ func handleAdvanceGrade(ctx context.Context, deps Deps, task *domain.Task) error
 		return skip("grade manually overridden by parent")
 	}
 
-	rawTarget := d.TargetGrade + (domain.CurrentSchoolYear(deps.Clock()) - d.EnrolledYear)
-	if err := deps.Kids.AdvanceGrade(ctx, d.KidID, d.EnrolledGrade, rawTarget); err != nil {
+	year := domain.CurrentSchoolYear(deps.Clock())
+	if kid.GradeYear <= 0 || kid.GradeYear >= year {
+		return skip("grade year not due")
+	}
+	rawTarget := kid.Grade + (year - kid.GradeYear)
+	if err := deps.Kids.AdvanceGrade(ctx, d.KidID, d.EnrolledGrade, kid.GradeYear, rawTarget, year); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return skip("enrollment changed")
 		}
@@ -71,10 +72,13 @@ func handleAdvanceGrade(ctx context.Context, deps Deps, task *domain.Task) error
 	}
 
 	// Notify only after a successful advance; a notice failure does not roll back the result.
-	const body = "已自动升一级。如因休学/跳级不符，请到孩子档案修改。"
+	title, body := "已自动升级", fmt.Sprintf("已自动升至 %d 年级。如因休学/跳级不符，请到孩子档案修改。", rawTarget)
+	if rawTarget > domain.GradeMax {
+		title, body = "已毕业", "已完成十二年级，档案已标记为毕业。"
+	}
 	link := fmt.Sprintf("/kids/%d", d.KidID)
 	if _, nerr := deps.Notify.CreateParentNotice(ctx, domain.MessageKindGradeAdvanced,
-		"已自动升级", body, link); nerr != nil {
+		title, body, link); nerr != nil {
 		deps.Log.Warn("grade-advance notice write failed", "kid_id", d.KidID, "err", nerr)
 	}
 

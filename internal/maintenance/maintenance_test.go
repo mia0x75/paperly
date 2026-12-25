@@ -165,8 +165,8 @@ func TestServiceRunNonSep1NoEnqueue(t *testing.T) {
 func TestServiceRunSep1EnqueuesGradeAdvance(t *testing.T) {
 	svc, repo, tasks, kids := newService(time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC))
 	kids.kids = []*domain.Kid{
-		{ID: 7, Grade: 7, Status: domain.KidStatusActive},
-		{ID: 8, Grade: 12, Status: domain.KidStatusActive},
+		{ID: 7, Grade: 7, GradeYear: 2025, Status: domain.KidStatusActive},
+		{ID: 8, Grade: 12, GradeYear: 2025, Status: domain.KidStatusActive},
 		{ID: 9, Grade: 7, Status: domain.KidStatusGraduated}, // not active, not enqueued
 	}
 
@@ -196,15 +196,20 @@ func TestServiceRunSep1EnqueuesGradeAdvance(t *testing.T) {
 	require.Contains(t, repo.incs, metrics.MetricMaintenanceSuccess)
 }
 
-func TestServiceRunNotSep1LeavesEnqueueEmpty(t *testing.T) {
+func TestServiceRunAfterMissedSeptember(t *testing.T) {
 	svc, _, tasks, kids := newService(time.Date(2026, 9, 2, 9, 0, 0, 0, time.UTC))
-	kids.kids = []*domain.Kid{{ID: 7, Grade: 7, Status: domain.KidStatusActive}}
+	kids.kids = []*domain.Kid{
+		{ID: 7, Grade: 7, GradeYear: 2024, Status: domain.KidStatusActive},
+		{ID: 8, Grade: 7, GradeYear: 2026, Status: domain.KidStatusActive},
+		{ID: 9, Grade: 7, GradeYear: 2027, Status: domain.KidStatusActive},
+		{ID: 10, Grade: 7, GradeYear: 2024, Status: domain.KidStatusDeleted},
+	}
 
 	err := svc.Run(context.Background())
 	require.NoError(t, err)
-	require.Len(t, tasks.inserted, 1, "非入学日仅入队 backup")
-	require.Equal(t, domain.TaskKindBackup, tasks.inserted[0].Kind)
-	require.Zero(t, kids.gotFilter.Status, "非入学日不查名单")
+	require.Len(t, tasks.inserted, 2)
+	require.JSONEq(t, `{"kid_id":7,"enrolled_year":2026,"enrolled_grade":7,"target_grade":9}`, tasks.inserted[0].Detail)
+	require.Equal(t, domain.TaskKindBackup, tasks.inserted[1].Kind)
 }
 
 func TestServiceRunFailureIncrementsFail(t *testing.T) {
@@ -241,8 +246,8 @@ func TestServiceRunOptimizeFailureIsSoft(t *testing.T) {
 func TestEnqueueGradeAdvanceIsResilientPerKid(t *testing.T) {
 	_, _, _, kids := newService(time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC))
 	kids.kids = []*domain.Kid{
-		{ID: 7, Grade: 7, Status: domain.KidStatusActive},
-		{ID: 8, Grade: 8, Status: domain.KidStatusActive},
+		{ID: 7, Grade: 7, GradeYear: 2025, Status: domain.KidStatusActive},
+		{ID: 8, Grade: 8, GradeYear: 2025, Status: domain.KidStatusActive},
 	}
 
 	svc := &Service{
@@ -281,7 +286,7 @@ func (f *flakyInsertStore) Insert(_ context.Context, t *domain.Task) (int64, err
 
 func TestServiceRunDoubleRunIsHarmless(t *testing.T) {
 	svc, repo, tasks, kids := newService(time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC))
-	kids.kids = []*domain.Kid{{ID: 7, Grade: 7, Status: domain.KidStatusActive}}
+	kids.kids = []*domain.Kid{{ID: 7, Grade: 7, GradeYear: 2025, Status: domain.KidStatusActive}}
 
 	require.NoError(t, svc.Run(context.Background()))
 	require.Len(t, tasks.inserted, 2, "每次 Run：1 条年级推进 + 1 条 backup")

@@ -59,6 +59,7 @@ type Kid struct {
 	ID         int64     `db:"id"`
 	Name       string    `db:"name"`
 	Grade      int       `db:"grade"`
+	GradeYear  int       `db:"grade_year" json:"-"`
 	Gender     *int      `db:"gender"` // 1=male / 0=female / nil=unset
 	Avatar     *string   `db:"avatar"`
 	AccessCode string    `db:"access_code"`

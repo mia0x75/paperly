@@ -156,7 +156,8 @@ PoC 通过
 
 - **`access_code`**：孩子端**免登录凭据**，`UNIQUE`；`/kid/{access_code}` 即孩子入口。
   后端**永不返回** `access_code` / `pin_hash`（仅创建时一次性返回，见第十一章）。
-- **`grade` 自动推进**：每年 9 月 1 日由 `tasks`（`TaskKindAdvanceGrade`）推进；
+- **`grade` 自动推进**：服务器当地每年 9 月 1 日进入新学年。首次维护按在读孩子的学年差入队，离线多个学年一次补足，超过十二年级则毕业。
+  新建、恢复或家长实际改级时，以当前学年为准；修改姓名、头像或 PIN 保留原学年。
   推进后发 `messages` 通知家长确认（见 3.13 / 3.14 节）；升入初一（目标 `grade=7`）时
   额外发一条提醒（`MessageKindGrade7Reminder`，链接 `/kids/<id>`），提示到孩子设置确认科目完整；
   升入初三（目标 `grade=9`）时
@@ -858,10 +859,10 @@ Handler 消费时自行查目标、查不到标 `status=4(skipped)`；允许重�
 
 | goroutine | 职责 | 循环 | 写入 |
 |-----------|------|------|------|
-| **Daily maintenance** | 每日维护：采集体量快照、清理过期 `tasks`/`metrics`、9/1 入队年级推进 | 每日一次，靠 `cursors` 判重 | `metrics`、`tasks` |
+| **Daily maintenance** | 每日维护：采集体量快照、清理过期 `tasks`/`metrics`、检查学年差并入队 | 成功后间隔 24 小时，失败下次检查重试 | `metrics`、`tasks`、`cursors` |
 | **Task worker** | 消费 `tasks` 队列：Claim 队头 → 按 kind 分派 → 写终态 | 空队列时每 30s 轮询，立即接下一个 | `tasks`、受影响的业务表 |
 
-**两者协作**：maintenance 只负责「入队」（如 9/1 年级推进 enqueue + 备份任务通常由界面/接口触发），worker 只负责「消费执行」。同一 `tasks` 表，入口不同。
+**两者协作**：maintenance 将年级推进和每日备份写入 `tasks`，worker 领取并执行任务。
 
 **串行消费模型**：task worker 是**单个常驻 goroutine**，一次只消费一个任务（避免同一任务被两次 Claim；写池单连接是第二重保险）。Box 单机任务量极低，串行足够，**不拆分多 worker**（拆分只会引入"同一任务被多 worker 抢"的协调复杂度，属过度设计）。
 
@@ -874,7 +875,7 @@ Handler 消费时自行查目标、查不到标 `status=4(skipped)`；允许重�
 | 页重排（删 / 加 / 排页） | **异步入队**（kind=5） | 涉及临时文件与批量插页，异步更稳 |
 | 备份 | **异步入队**（kind=3） | 界面/接口触发 |
 | 每日统计 | **独立 goroutine 直接执行** | maintenance，不经 worker（仅年级推进经队列） |
-| 年级推进 | maintenance **入队**（kind=2）→ worker 消费 | 9/1 一次性；幂等靠 `kids.grade == enrolled_grade` |
+| 年级推进 | maintenance **入队**（kind=2）→ worker 消费 | 每个孩子每学年入队一次；写回时校验在读状态、原年级和原学年 |
 
 **结果日志**：worker 对每种终态都写结构化日志（`internal/worker/worker.go`）：
 

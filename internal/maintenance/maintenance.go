@@ -118,7 +118,7 @@ type gaugeSnapshot struct {
 // date is never earlier than cutoff), but a cleanup failure would also prevent
 // the snapshots from landing—and snapshots are the input to the health page and
 // trend charts, so they deserve priority over cleanup. Task housekeeping (tasks
-// 30-day cleanup + 9/1 enqueue) comes last: its failure cost (queue kept a few
+// 30-day cleanup + grade checks) comes last: its failure cost (queue kept a few
 // more days / one missed enqueue that day) is smaller than missing metric
 // snapshots. The PRAGMA optimize stats refresh runs after all writes, fail-soft.
 func (s *Service) Run(ctx context.Context) error {
@@ -147,7 +147,7 @@ func (s *Service) Run(ctx context.Context) error {
 }
 
 // taskHousekeeping is the daily housekeeping of the tasks queue: clean tasks
-// finished 30 days ago + 9/1 enrollment advance enqueue.
+// finished 30 days ago + school-year catch-up.
 func (s *Service) taskHousekeeping(ctx context.Context) error {
 	n, err := s.tasks.ClearOlderThan(ctx, maintainTaskRetentionDays)
 	if err != nil {
@@ -168,7 +168,7 @@ func (s *Service) taskHousekeeping(ctx context.Context) error {
 // so one backup task is enqueued daily. Deduplication is deliberately skipped —
 // the backup handler is idempotent and, in the Box single-family scenario, a
 // duplicate enqueue is harmless; adding dedup state here would only create
-// another ledger that can drift (same reasoning as enqueueGradeAdvance).
+// another ledger that can drift.
 func (s *Service) enqueueBackup(ctx context.Context) error {
 	if _, err := s.tasks.Insert(ctx, &domain.Task{
 		Kind:     domain.TaskKindBackup,
@@ -181,18 +181,9 @@ func (s *Service) enqueueBackup(ctx context.Context) error {
 	return nil
 }
 
-// enqueueGradeAdvance enqueues grade advance tasks for all active students on
-// September 1 each year.
-//
-// Children with grade=12 are enqueued too: when raw_target crosses 12, the
-// consumer sets graduation (status=2). Enqueue once per child and school year.
-// It returns directly on non-September-1 days: the scheduler runs once daily by
-// cursor, and a miss waits for next year.
+// Catch up missed school years on any maintenance pass, including after downtime.
 func (s *Service) enqueueGradeAdvance(ctx context.Context) error {
 	now := s.clock()
-	if now.Month() != time.September || now.Day() != 1 {
-		return nil
-	}
 	kids, err := s.kids.List(ctx, domain.ListKidsFilter{Status: domain.KidStatusActive})
 	if err != nil {
 		return fmt.Errorf("list active students: %w", err)
@@ -201,8 +192,11 @@ func (s *Service) enqueueGradeAdvance(ctx context.Context) error {
 	enqueued := 0
 	var failures error
 	for _, k := range kids {
+		if k.GradeYear <= 0 || k.GradeYear >= year {
+			continue
+		}
 		detail := fmt.Sprintf(`{"kid_id":%d,"enrolled_year":%d,"enrolled_grade":%d,"target_grade":%d}`,
-			k.ID, year, k.Grade, k.Grade+1)
+			k.ID, year, k.Grade, k.Grade+(year-k.GradeYear))
 		inserted, err := s.tasks.InsertGradeOnce(ctx, k.ID, year, &domain.Task{
 			Kind:     domain.TaskKindAdvanceGrade,
 			Priority: taskEnqueuePriority,

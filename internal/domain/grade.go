@@ -10,9 +10,6 @@ const (
 
 // CurrentSchoolYear returns the school year now belongs to: >= 9/1 is the current year, otherwise
 // the previous one.
-//
-// Single definition shared by two callers: workers compute raw_target when consuming advance_grade;
-// daily maintenance fills enrolled_year when enqueuing on 9/1.
 func CurrentSchoolYear(now time.Time) int {
 	if now.Month() >= time.September {
 		return now.Year()

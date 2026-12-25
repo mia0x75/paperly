@@ -459,8 +459,8 @@ func TestOpsRepoListSchemaMigrations(t *testing.T) {
 	rows, err := repo.ListSchemaMigrations(ctx)
 	require.NoError(t, err)
 	require.NotEmpty(t, rows, "迁移脚本会写入基线版本，不该是空表")
-	require.Equal(t, 1, rows[0].Version)
-	require.Equal(t, "0001_init.sql", rows[0].Name)
+	require.Equal(t, 2, rows[0].Version)
+	require.Equal(t, "0002_grade_year.sql", rows[0].Name)
 	require.NotNil(t, rows[0].DisplayTag)
-	require.Equal(t, "v1.0.0", *rows[0].DisplayTag)
+	require.Equal(t, "v1.1.0", *rows[0].DisplayTag)
 }

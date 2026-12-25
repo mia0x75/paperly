@@ -8,7 +8,7 @@ import (
 // Background task types (tasks.kind).
 const (
 	TaskKindAggregateGaps  = 1  // aggregate diagnostics (gaps)
-	TaskKindAdvanceGrade   = 2  // auto +1 on 9/1
+	TaskKindAdvanceGrade   = 2  // catch up missed school years
 	TaskKindBackup         = 3  // backup
 	TaskKindCleanupStorage = 4  // file cleanup
 	TaskKindReorderPages   = 5  // delete/add/reorder pages

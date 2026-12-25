@@ -134,7 +134,7 @@ func TestOpsRepoSchemaDisplayTag(t *testing.T) {
 
 	tag, err := ops.SchemaDisplayTag(ctx)
 	require.NoError(t, err)
-	require.Equal(t, "v1.0.0", tag, "正常库读到 display_tag")
+	require.Equal(t, "v1.1.0", tag, "正常库读到 display_tag")
 
 	// Clearing the table leaves 0 rows, so the outer COALESCE falls back to
 	// "unknown" rather than returning an empty result set.

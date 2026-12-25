@@ -81,7 +81,7 @@ type TaskStore interface {
 type KidStore interface {
 	// GetByID fetches a student; returns domain.ErrNotFound if absent.
 	GetByID(ctx context.Context, id int64) (*domain.Kid, error)
-	AdvanceGrade(ctx context.Context, id int64, enrolled, target int) error
+	AdvanceGrade(ctx context.Context, id int64, enrolled, fromYear, target, year int) error
 }
 
 // PageStore is the subset of domain.PageRepository that the Worker needs (the reorder task inserts

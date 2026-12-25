@@ -16,7 +16,7 @@ import (
 const CursorTaskDailyMaintenance = "daily_maintenance"
 
 // dailyMaintenanceInterval is the scheduling recheck interval.
-// The SLA is "< 5 minutes", but neither the 9/1 enqueue nor the metric cleanup
+// Neither school-year checks nor metric cleanup
 // needs minute-level punctuality; a 1h recheck is enough for the Box scenario and
 // avoids unnecessary whole-machine wakeups.
 const dailyMaintenanceInterval = time.Hour
@@ -44,9 +44,7 @@ type Runner interface {
 // Scheduler schedules daily maintenance with "check on start + recheck hourly"
 // (for the trigger mechanism see the package comment).
 //
-// The overdueAfter gate guarantees at most one run per day, preventing duplicate
-// triggers from doubling gauges snapshots/cleanup (Run's metric part is
-// idempotent, but the 9/1 enqueue action is not, so the gate covers it as well).
+// The daily interval applies after success. Failed passes retry on the next check.
 type Scheduler struct {
 	svc      Runner
 	cursors  MaintainerCursorRepo

@@ -6,8 +6,13 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
+
+	"paperly/internal/domain"
+	"paperly/migrations"
 )
 
 // baselineTables is the 16 tables of the baseline schema (including the migrations table).
@@ -23,6 +28,85 @@ func openTestDB(t *testing.T) *DB {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	return db
+}
+
+func TestGradeYearUpgrade(t *testing.T) {
+	ctx := t.Context()
+	year := domain.CurrentSchoolYear(time.Now())
+	last := time.Date(year, 8, 31, 12, 0, 0, 0, time.Local)
+	for _, tc := range []struct {
+		name         string
+		status, want int
+	}{
+		{"prior success", domain.CursorStatusCompleted, year - 1},
+		{"failed", domain.CursorStatusFailed, year},
+		{"missing", 0, year},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "paperly.db")
+			old, err := sqlx.Open("sqlite", path)
+			require.NoError(t, err)
+			script, err := migrations.FS.ReadFile("0001_init.sql")
+			require.NoError(t, err)
+			_, err = old.ExecContext(ctx, string(script))
+			require.NoError(t, err)
+			if tc.status != 0 {
+				_, err = old.ExecContext(ctx, `INSERT INTO cursors(task_name,last_run_at,last_status) VALUES ('daily_maintenance',?,?)`, last, tc.status)
+				require.NoError(t, err)
+			}
+			before, after := sqlDateTime(last.Add(-time.Hour)), sqlDateTime(last.Add(time.Hour))
+			_, err = old.ExecContext(ctx, `INSERT INTO kids(name,grade,access_code,pin_hash,created_at,updated_at) VALUES
+			 ('old',7,'a','!',?,?),('edited',8,'b','!',?,?),('new',9,'c','!',?,?)`, before, before, before, after, after, after)
+			require.NoError(t, err)
+			_, err = old.ExecContext(ctx, `INSERT INTO kids(name,grade,access_code,pin_hash,created_at,updated_at) VALUES ('queued',7,'d','!',?,?)`, after, after)
+			require.NoError(t, err)
+			_, err = old.ExecContext(ctx, `INSERT INTO tasks(kind,status,detail,created_at) VALUES (2,0,?,?)`, fmt.Sprintf(`{"kid_id":4,"enrolled_year":%d,"enrolled_grade":7,"target_grade":8}`, year), sqlDateTime(last.Add(24*time.Hour)))
+			require.NoError(t, err)
+			// The old September 1 job also queued children added that morning.
+			morning := sqlDateTime(last.Add(20 * time.Hour))
+			_, err = old.ExecContext(ctx, `INSERT INTO kids(name,grade,access_code,pin_hash,created_at,updated_at) VALUES ('today',7,'e','!',?,?)`, morning, morning)
+			require.NoError(t, err)
+			_, err = old.ExecContext(ctx, `INSERT INTO tasks(kind,status,detail,created_at) VALUES (2,1,?,?)`, fmt.Sprintf(`{"kid_id":5,"enrolled_year":%d,"enrolled_grade":7,"target_grade":8}`, year), sqlDateTime(last.Add(24*time.Hour)))
+			require.NoError(t, err)
+			require.NoError(t, old.Close())
+			for range 2 {
+				db, err := Open(ctx, path)
+				require.NoError(t, err)
+				var years []int
+				require.NoError(t, db.Read().SelectContext(ctx, &years, `SELECT grade_year FROM kids ORDER BY id`))
+				require.Equal(t, []int{tc.want, year, year, year - 1, year}, years)
+				require.NoError(t, db.Close())
+			}
+			copies, err := filepath.Glob(path + ".pre-0002-*")
+			require.NoError(t, err)
+			require.Len(t, copies, 1)
+			check, err := verifyFileIntegrity(ctx, copies[0])
+			require.NoError(t, err)
+			require.Equal(t, "ok", check)
+		})
+	}
+}
+
+func TestGradeYearUpgradeRollsBack(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "paperly.db")
+	old, err := sqlx.Open("sqlite", path)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, old.Close()) }()
+	script, err := migrations.FS.ReadFile("0001_init.sql")
+	require.NoError(t, err)
+	_, err = old.ExecContext(ctx, string(script))
+	require.NoError(t, err)
+	_, err = old.ExecContext(ctx, `INSERT INTO kids(name,grade,access_code,pin_hash) VALUES ('old',7,'a','!');
+		CREATE TRIGGER reject_backfill BEFORE UPDATE ON kids BEGIN SELECT RAISE(ABORT,'reject backfill'); END;`)
+	require.NoError(t, err)
+	_, err = Open(ctx, path)
+	require.ErrorContains(t, err, "reject backfill")
+	var version, columns int
+	require.NoError(t, old.GetContext(ctx, &version, `SELECT MAX(version) FROM migrations`))
+	require.Equal(t, 1, version)
+	require.NoError(t, old.GetContext(ctx, &columns, `SELECT count(*) FROM pragma_table_info('kids') WHERE name='grade_year'`))
+	require.Zero(t, columns)
 }
 
 func TestOpenCreatesAllBaselineTables(t *testing.T) {
@@ -78,7 +162,7 @@ func TestOpenIsIdempotent(t *testing.T) {
 	var count int
 	err = db2.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM migrations`).Scan(&count)
 	require.NoError(t, err)
-	require.Equal(t, 1, count)
+	require.Equal(t, 2, count)
 }
 
 func TestKidsAccessCodeUnique(t *testing.T) {
@@ -141,7 +225,7 @@ func TestHealthProbesSchemaAndReturnsTag(t *testing.T) {
 
 	displayTag, err := db.Health(ctx)
 	require.NoError(t, err)
-	require.Equal(t, "v1.0.0", displayTag)
+	require.Equal(t, "v1.1.0", displayTag)
 
 	// Break the schema: after dropping migrations, Health must error (Ping still passes).
 	_, err = db.Write().ExecContext(ctx, `DROP TABLE migrations`)

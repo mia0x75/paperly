@@ -5,13 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"paperly/internal/domain"
 )
 
 // kidColumns lists the query fields explicitly; SELECT * is forbidden (AGENTS.md
 // SQLite rules).
-const kidColumns = `id, name, grade, gender, avatar,
+const kidColumns = `id, name, grade, grade_year, gender, avatar,
 	access_code, pin_hash, pin_version, status, track, created_at, updated_at`
 
 // KidRepoSQLite implements domain.KidRepository on SQLite. Row scans go through sqlx
@@ -36,10 +37,12 @@ func (r *KidRepoSQLite) WithTx(tx any) domain.KidRepository {
 // maps params through domain.Kid's db tags (no PO layer, rule 11).
 func (r *KidRepoSQLite) Insert(ctx context.Context, s *domain.Kid) (int64, error) {
 	const q = `INSERT INTO kids
-		(name, grade, gender, avatar, access_code, pin_hash, pin_version, status, track)
-		VALUES (:name, :grade, :gender, :avatar,
+		(name, grade, grade_year, gender, avatar, access_code, pin_hash, pin_version, status, track)
+		VALUES (:name, :grade, :grade_year, :gender, :avatar,
 			:access_code, :pin_hash, :pin_version, :status, :track)`
-	res, err := r.writeExt().NamedExecContext(ctx, q, s)
+	row := *s
+	row.GradeYear = domain.CurrentSchoolYear(time.Now())
+	res, err := r.writeExt().NamedExecContext(ctx, q, row)
 	if err != nil {
 		return 0, fmt.Errorf("insert kid: %w", err)
 	}
@@ -94,13 +97,13 @@ func (r *KidRepoSQLite) List(ctx context.Context, filter domain.ListKidsFilter) 
 }
 
 // AdvanceGrade changes only the school fields if the enrollment still matches.
-func (r *KidRepoSQLite) AdvanceGrade(ctx context.Context, id int64, enrolled, target int) error {
+func (r *KidRepoSQLite) AdvanceGrade(ctx context.Context, id int64, enrolled, fromYear, target, year int) error {
 	status := domain.KidStatusActive
-	if target > 12 {
-		target, status = enrolled, domain.KidStatusGraduated
+	if target > domain.GradeMax {
+		target, status = domain.GradeMax, domain.KidStatusGraduated
 	}
-	res, err := r.writeExt().ExecContext(ctx, `UPDATE kids SET grade = ?, status = ?, updated_at = CURRENT_TIMESTAMP
-		WHERE id = ? AND grade = ? AND status = ?`, target, status, id, enrolled, domain.KidStatusActive)
+	res, err := r.writeExt().ExecContext(ctx, `UPDATE kids SET grade = ?, grade_year = ?, status = ?, updated_at = CURRENT_TIMESTAMP
+		WHERE id = ? AND grade = ? AND grade_year = ? AND status = ?`, target, year, status, id, enrolled, fromYear, domain.KidStatusActive)
 	if err != nil {
 		return fmt.Errorf("advance grade: %w", err)
 	}
@@ -110,11 +113,14 @@ func (r *KidRepoSQLite) AdvanceGrade(ctx context.Context, id int64, enrolled, ta
 // Update writes the kid's mutable fields (name/grade/gender/avatar) and bumps
 // updated_at via the write pool. access_code/pin_hash have dedicated paths of their own.
 func (r *KidRepoSQLite) Update(ctx context.Context, s *domain.Kid) error {
+	row := *s
+	row.GradeYear = domain.CurrentSchoolYear(time.Now())
 	res, err := r.writeExt().NamedExecContext(ctx, `
 UPDATE kids SET
+	grade_year = CASE WHEN grade <> :grade THEN :grade_year ELSE grade_year END,
 	name = :name, grade = :grade, gender = :gender, avatar = :avatar, track = :track,
 	updated_at = CURRENT_TIMESTAMP
-WHERE id = :id`, s)
+WHERE id = :id`, row)
 	if err != nil {
 		return fmt.Errorf("update kid: %w", err)
 	}
@@ -145,9 +151,9 @@ func (r *KidRepoSQLite) ExistsByAccessCode(ctx context.Context, code string) (bo
 // status=deleted(3) rows, so anything else falls through affectedOrNotFound → ErrNotFound
 // (the service distinguishes states up front).
 func (r *KidRepoSQLite) Restore(ctx context.Context, id int64) error {
-	const q = `UPDATE kids SET status = ?, updated_at = CURRENT_TIMESTAMP
+	const q = `UPDATE kids SET status = ?, grade_year = ?, updated_at = CURRENT_TIMESTAMP
 WHERE id = ? AND status = ?`
-	res, err := r.writeExt().ExecContext(ctx, q, domain.KidStatusActive, id, domain.KidStatusDeleted)
+	res, err := r.writeExt().ExecContext(ctx, q, domain.KidStatusActive, domain.CurrentSchoolYear(time.Now()), id, domain.KidStatusDeleted)
 	if err != nil {
 		return fmt.Errorf("restore kid: %w", err)
 	}

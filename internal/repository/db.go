@@ -6,9 +6,13 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"net/url"
+	"os"
+	"path/filepath"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 	_ "modernc.org/sqlite" // Pure-Go SQLite driver; no CGO.
@@ -117,9 +121,8 @@ const (
 	busyTimeoutMS    = 5000
 )
 
-// schemaVersionBaseline is the version baseline written by the initial migration,
-// shown externally via /health.
-const schemaVersionBaseline = 1
+// Schema version served by /health after startup migrations.
+const schemaVersionBaseline = 2
 
 func SchemaVersionBaseline() int { return schemaVersionBaseline }
 
@@ -245,29 +248,115 @@ func (d *DB) Health(ctx context.Context) (string, error) {
 	return displayTag, nil
 }
 
-// migrate applies the embedded 0001_init.sql to establish the schema.
-//
-// A single idempotent script: every DDL in 0001 carries IF NOT EXISTS, so re-running
-// has no side effects and no version-dedup table is needed. The script runs in one
-// transaction, so DDL and baseline writes are all-or-nothing — no half-applied tables.
+// Called before serving requests or starting background writers.
 func (d *DB) migrate(ctx context.Context) error {
-	const name = "0001_init.sql"
-	content, err := fs.ReadFile(migrations.FS, name)
-	if err != nil {
-		return fmt.Errorf("read migration %s: %w", name, err)
+	var existing bool
+	if err := d.write.GetContext(ctx, &existing, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='migrations')`); err != nil {
+		return err
 	}
-
+	version := 0
+	if existing {
+		if err := d.write.GetContext(ctx, &version, `SELECT COALESCE(MAX(version),0) FROM migrations`); err != nil {
+			return err
+		}
+		if version == schemaVersionBaseline {
+			return nil
+		}
+		if version != 1 {
+			return fmt.Errorf("unsupported database version %d", version)
+		}
+		if err := d.backupBeforeGradeYear(ctx); err != nil {
+			return fmt.Errorf("backup before 0002: %w", err)
+		}
+	}
 	tx, err := d.write.BeginTxx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin migration %s: %w", name, err)
+		return fmt.Errorf("begin migration: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-
-	if _, err := tx.ExecContext(ctx, string(content)); err != nil {
-		return fmt.Errorf("apply migration %s: %w", name, err)
+	scripts := []string{"0001_init.sql", "0002_grade_year.sql"}
+	for _, name := range scripts[version:] {
+		content, err := fs.ReadFile(migrations.FS, name)
+		if err != nil {
+			return fmt.Errorf("read migration %s: %w", name, err)
+		}
+		if _, err := tx.ExecContext(ctx, string(content)); err != nil {
+			return fmt.Errorf("apply migration %s: %w", name, err)
+		}
 	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit migration %s: %w", name, err)
+	if err := initGradeYears(ctx, tx, time.Now()); err != nil {
+		return fmt.Errorf("initialize grade years: %w", err)
+	}
+	return tx.Commit()
+}
+
+func (d *DB) backupBeforeGradeYear(ctx context.Context) error {
+	f, err := os.CreateTemp(filepath.Dir(d.path), filepath.Base(d.path)+".pre-0002-*.db")
+	if err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if _, err := d.write.ExecContext(ctx, `VACUUM INTO ?`, f.Name()); err != nil {
+		_ = os.Remove(f.Name())
+		return err
+	}
+	result, err := verifyFileIntegrity(ctx, f.Name())
+	if err != nil {
+		return err
+	}
+	if result != "ok" {
+		return fmt.Errorf("integrity check: %s", result)
+	}
+	return nil
+}
+
+func initGradeYears(ctx context.Context, tx *sqlx.Tx, now time.Time) error {
+	var last sql.NullTime
+	err := tx.GetContext(ctx, &last, `SELECT last_run_at FROM cursors WHERE task_name='daily_maintenance' AND last_status=?`, domain.CursorStatusCompleted)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	year := domain.CurrentSchoolYear(now)
+	previous, cutoff := year, int64(0)
+	if last.Valid && !last.Time.IsZero() && last.Time.Before(now) {
+		previous = domain.CurrentSchoolYear(last.Time.In(now.Location()))
+		cutoff = last.Time.Unix()
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE kids SET grade_year = CASE
+		WHEN status=? AND unixepoch(created_at)<=? AND unixepoch(updated_at)<=? THEN ? ELSE ? END`,
+		domain.KidStatusActive, cutoff, cutoff, previous, year)
+	if err != nil {
+		return err
+	}
+
+	// A legacy task queued on September 1 records an outstanding one-year step,
+	// even when a subsequent daily maintenance pass replaced the old cursor.
+	var tasks []domain.Task
+	if err := tx.SelectContext(ctx, &tasks, `SELECT detail, created_at FROM tasks WHERE kind=? AND status IN (?,?)`,
+		domain.TaskKindAdvanceGrade, domain.TaskStatusPending, domain.TaskStatusRunning); err != nil {
+		return err
+	}
+	for _, task := range tasks {
+		var d struct {
+			ID     int64 `json:"kid_id"`
+			Year   int   `json:"enrolled_year"`
+			Grade  int   `json:"enrolled_grade"`
+			Target int   `json:"target_grade"`
+		}
+		queued := task.CreatedAt.In(now.Location())
+		if json.Unmarshal([]byte(task.Detail), &d) != nil || d.Year != queued.Year() || d.Year > year ||
+			queued.Month() != time.September || queued.Day() != 1 || d.Target != d.Grade+1 {
+			continue
+		}
+		// The old job included children created or edited on opening day itself.
+		start := time.Date(d.Year, time.September, 1, 0, 0, 0, 0, now.Location()).Unix()
+		if _, err := tx.ExecContext(ctx, `UPDATE kids SET grade_year=min(grade_year,?)
+			WHERE id=? AND grade=? AND status=? AND unixepoch(created_at)<? AND unixepoch(updated_at)<?`,
+			d.Year-1, d.ID, d.Grade, domain.KidStatusActive, start, start); err != nil {
+			return err
+		}
 	}
 	return nil
 }

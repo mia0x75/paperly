@@ -257,7 +257,8 @@ CREATE TABLE users (
 |--------|----------|----------|--------|---------------------|
 | `id` | `INTEGER` | PK, AUTOINCREMENT | 无 | 孩子档案唯一主键 |
 | `name` | `TEXT` | NOT NULL, UNIQUE | 无 | 孩子姓名 / 昵称（**全表唯一**，含已删除/已毕业） |
-| `grade` | `INTEGER` | NOT NULL | 无 | 当前年级（1~9 义务教育；10~12 高中）。**每年 9 月 1 日凌晨由 `tasks` 自动 +1**，家长可手动覆盖 |
+| `grade` | `INTEGER` | NOT NULL | 无 | 当前年级（1~9 义务教育；10~12 高中），家长可手动覆盖 |
+| `grade_year` | `INTEGER` | NOT NULL | `0` | 年级所属学年的起始年份。0 表示未知，不自动推进。仅供后端使用 |
 | `track` | `INTEGER` | NOT NULL | `0` | 文理分科：`0`（未分科）/ `1`（文科）/ `2`（理科）。**仅高中（年级 ≥ 10）参与科目过滤**，初中及以下存了也不生效；驱动 `subjects.mask` 高 2 位过滤（上传页 / 雷达图）。年级自动升到 10 时向家长推送 `MessageKindGrade10Reminder` 提醒设置 |
 | `gender` | `INTEGER` | NULL | NULL | 性别：`1`（男）/ `0`（女）（**不设 other**）；NULL = 未填写 |
 | `avatar` | `TEXT` | NULL | NULL | 头像文件相对路径（可选） |
@@ -277,6 +278,7 @@ CREATE TABLE kids (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     name         TEXT NOT NULL,
     grade        INTEGER NOT NULL,
+    grade_year   INTEGER NOT NULL DEFAULT 0,
     gender       INTEGER,
     avatar       TEXT,
     access_code  TEXT NOT NULL UNIQUE,
@@ -329,54 +331,19 @@ CREATE UNIQUE INDEX idx_kids_name ON kids(name);
 
 ## 五、`grade` 自动推进机制
 
-**触发时机**：每年 **9 月 1 日凌晨**（开学日）。
+每年服务器当地 9 月 1 日进入新学年。新建、恢复或家长实际改级时写入当前学年；其他档案编辑保留原学年。
 
-**流程**：
+1. 每次维护检查在读孩子。仅当 `0 < grade_year < 当前学年` 时，将 `advance_grade:<kid_id>` 游标与任务在同一事务提交。游标的 `last_id` 记录入队学年，清理任务后仍保留。
+2. 任务保留 `kid_id`、入队学年 `enrolled_year`、原年级 `enrolled_grade` 和预计目标 `target_grade`。Worker 读取最新档案，跳过年级已变或学年无需推进的孩子。实际目标为 `grade + (消费时学年 - grade_year)`。
+3. 一条 UPDATE 同时写入年级、学年及状态，条件为孩子 ID、在读状态、原年级和读取时的学年全部匹配。目标超过 12 时记录十二年级并毕业。重复消费不会再次推进。
+4. 更新成功后发送通知，再标记任务完成。通知失败只记录日志，不回滚年级。
 
-```
-1. 定时任务检测当前日期 == 9 月 1 日
-2. 对每个 status=1 的孩子入队（grade=12 也入队，用于毕业判定，见 step 3.d）：
-   INSERT INTO tasks (kind, priority, status, detail)
-   VALUES (2, 80, 0, json_object(
-       'kid_id', ?,
-       'enrolled_year', ?,    -- 入队学年（如 2026）
-       'enrolled_grade', ?,   -- 入队时该孩子的 grade
-       'target_grade', ?      -- 入队即算好本学年目标 = enrolled_grade + 1
-   ));
-   -- kind=2: advance_grade
-   -- 不用 suggested_grade 冻死值；改用 enrolled_year + target_grade（入队算好本学年目标），消费时按 enrolled_year 差值跨年补足
-3. Worker 消费（Handler，逐条处理，幂等）——**改 kids + 置 task.done + 发 messages 三者在同一事务提交**；崩溃则全回滚，任务保持 pending 下次重试。
-   对每一条 status=0 AND kind=2 的 task：
-   a. 解析 detail：kid_id, enrolled_year, enrolled_grade, target_grade
-   b. 实时算**原始目标** raw_target = target_grade + (当前学年 - enrolled_year)
-      （当前学年 = 现日期 ≥ 9/1 ? 当年 : 上一年）
-   c. 幂等门（唯一口径）：**仅当 `kids.grade == enrolled_grade`**（家长入队后未手改）才推进；否则跳过（尊重家长手改，无论调高或调低）
-   d. 若需推进，按 raw_target 分流：
-      · raw_target ≤ 12 →
-        UPDATE kids SET grade = raw_target, updated_at = CURRENT_TIMESTAMP
-        WHERE id=? AND status=1
-      · raw_target > 12 →
-        UPDATE kids SET status = 2, updated_at = CURRENT_TIMESTAMP
-        WHERE id=? AND status=1
-        （grade 保持 12 不变；毕业由"该学年本应 +1 时 raw_target 越过 12"触发）
-   e. UPDATE tasks SET status=2(done), finished_at=now WHERE id=task_id
-      -- 关键：消费后必置 done，否则任务永久 pending、每次空转、永不清理
-    f. 若实际推进了 → 写家长通知（**文案与 `messages` 表 7.1 节一致**：`kind=1`，`title`/`body`/`link` 见该节）
-4. **边界说明**：
-   · grade ≤ 11：本学年推进到 grade+1
-   · grade = 12：本学年结束 → 毕业（status=2）
-   · 家长手改 grade 后，幂等门（step 3.c）跳过，尊重家长决策
-5. **家长可随时手动覆盖 grade**（见第二章字段说明 / 第八章决策）——手改后入队任务自动跳过（口径见 step 3.c）
-```
+**旧库升级**：启动时先用 `VACUUM INTO` 在主库旁生成并校验 `<库名>.pre-0002-*.db`，预留一份数据库的空间。`0002_grade_year.sql`、版本记录和回填同事务提交。上次成功维护早于本学年时，仅对当时已存在且此后未改档的在读孩子采用历史学年。匹配的旧待执行或中断任务可证明尚有一次推进未完成。其余档案按当前学年初始化，历史不明时由家长核对。
 
 **写入 `tasks` 表**（而非直接更新）的理由：
 - 与 `tasks` 基础设施一致
 - 若任务失败可重试
 - 推进成功后派生 `messages` 通知家长（`MessageKindGradeAdvanced`）；升入初一 / 初三 / 高一分别追加 `MessageKindGrade7Reminder`（确认科目完整）/ `MessageKindGrade9Reminder`（结课隐藏）/ `MessageKindGrade10Reminder`（设置文理科）
-
-**幂等保证**：`tasks` 表**无**唯一约束（Payload-Only 载荷，幂等由 Handler 保证）——消费时（见 step 3.c）**仅当 `kids.grade == enrolled_grade`** 才推进；重复消费/家长手改后均跳过（唯一口径见 step 3.c，本条不另设条件）。
-
-**时区**：使用服务器本地时间（Box 单机本地）。
 
 ---
 
@@ -386,7 +353,7 @@ CREATE UNIQUE INDEX idx_kids_name ON kids(name);
 |------|--------------|
 | `id` | 被 `exams.kid_id` 引用；未来 `levels.kid_id` / `gaps.kid_id` 引用（`questions` 经 `exams` JOIN 推导，不直连） |
 | `name` | UI 显示；学生端首页问候"你好，小明"；家长端列表 |
-| `grade` | 家长端筛选；UI 显示"初三"；每年 9/1 自动 +1 |
+| `grade` | 家长端筛选；UI 显示"初三"；按学年差自动推进 |
 | `gender` | 可选（INTEGER 1=男 / 0=女 / NULL=未填）；UI 头像默认选择；无业务逻辑 |
 | `avatar` | 学生端头像展示；家长端列表缩略图 |
 | `access_code` | 学生端入口 `/kid/{code}`；家长可重置（旧码失效） |
@@ -470,7 +437,7 @@ CREATE UNIQUE INDEX idx_kids_name ON kids(name);
 - `levels`/`gaps`/`messages`：`ON DELETE CASCADE`——随孩子清空
 - `tasks`：不主动清，Handler 消费时查不到 `kids` → 标 `skipped`
 
-### 7.6 年级推进（每年 9 月 1 日凌晨）
+### 7.6 年级推进（每次维护检查）
 
 见第五章。
 
@@ -485,7 +452,7 @@ CREATE UNIQUE INDEX idx_kids_name ON kids(name);
 | **无 `birthday`** | 家长知道孩子年龄；不需要额外字段 |
 | **`gender` 仅 1（男）/ 0（女）** | 不设 other；无意义填"男/女"外选项（用户已明确拒绝）；NULL = 未填写 |
 | **`grade` 用整数 1~12** | 覆盖小学~高中；排序自然；UI 映射中文显示 |
-| **`grade` 每年 9/1 自动 +1** | 通过 `tasks` 表入队；家长可手动覆盖 |
+| **`grade` 按学年差推进** | 通过 `tasks` 表入队；家长可手动覆盖 |
 | **`grade=12` 后自动 graduated** | 高三结束即毕业；无需手动操作 |
 | **`access_code` 8 位 + 31 字符集** | 熵 ≈ 40 bit（31^8 ≈ 39.6）；排除 `0/o/1/l/i` 防手抄错 |
 | **`pin_hash` NOT NULL（占位 `'!'`）** | 未设 PIN 时存占位值（非 bcrypt，任何 PIN 登录恒失败）；首次进入走邀请链接设真 PIN |
@@ -2265,7 +2232,7 @@ ORDER BY task_name;
 
 **核心场景**：
 - OCR 完成 → 发现错题 → 写一条 `aggregate_gaps` 任务（待聚合该孩子的诊断结果）
-- 每年 9/1 → 写一条 `advance_grade` 任务（推进孩子年级）
+- 年级所属学年落后时 → 每个孩子每学年写一条 `advance_grade` 任务
 - 未来：备份、全量重算等事件触发
 
 **边界**：
@@ -3737,7 +3704,7 @@ CREATE UNIQUE INDEX uq_gaps_active_kid_kp
 给"人"看的通知中心：告知家长/孩子"系统做了什么、有什么待办"，**不阻塞任何流程**。
 
 **核心场景**：
-- 年级自动 +1 → 通知家长"已升级，如不符请修改"
+- 年级推进 → 通知家长目标年级或毕业状态
 - 备份完成/失败 → 通知家长
 - AI 待审 N 条 → 通知家长
 - 孩子端："你有一道错题待复习""本周攻克了 2 个薄弱点"
@@ -3958,7 +3925,7 @@ WHERE id = ? AND audience = 2 AND kid_id = ?;
 每个被推进的孩子写一条家长通知：
 INSERT INTO messages (audience, kid_id, kind, title, body, link)
 VALUES (1, NULL, 1, '已自动升级',
-        '已自动升一级。如因休学/跳级不符，请到孩子档案修改。',
+        '已自动升至 9 年级。如因休学/跳级不符，请到孩子档案修改。',
         '/kids/' || kid_id);
 -- kind=1: MessageKindGradeAdvanced；audience=1 → kid_id 必为 NULL（CHECK 约束）
 ```
@@ -3966,7 +3933,7 @@ VALUES (1, NULL, 1, '已自动升级',
 **要点**：
 - **一童一条**——`link` 指向具体孩子档案，不把多个孩子聚合成一条
 - **不阻塞**——`grade` 已由 Handler 赋值，通知只告知
-- **不重复发**——Handler 幂等门为 `kids.grade == enrolled_grade`（见 `kids` 表第五章 step 3.c）；不成立即跳过更新、不发通知
+- **不重复发**——仅在年级和学年条件更新成功时发送，重复消费跳过。
 
 **策略取舍**：自动推进（对 90% 场景正确）+ 通知告知（不阻塞）+ 家长可改。
 
