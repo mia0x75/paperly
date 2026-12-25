@@ -59,7 +59,8 @@ var (
 
 // Exam is the domain model for the exams table.
 type Exam struct {
-	ID int64 `db:"id"`
+	ReorderStatus *int  `db:"reorder_status"`
+	ID            int64 `db:"id"`
 	// Title (e.g. "2026-Grade9-Fall-Math-Sep-Monthly"). Parents may fill/edit it; the frontend
 	// pre-fills per the genTitle rule. NULL = unnamed.
 	Title         *string    `db:"title"`

@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -147,6 +148,19 @@ func TestExamRepoListFilters(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, items, 1)
 	require.EqualValues(t, kidB, *items[0].KidID)
+}
+
+func TestExamReorderStatus(t *testing.T) {
+	db := openTestDB(t)
+	r := NewExamRepoSQLite(db)
+	id, err := r.Insert(t.Context(), newTestExam())
+	require.NoError(t, err)
+	insertTask(t, db, domain.TaskKindReorderPages, domain.TaskStatusRunning, fmt.Sprintf(`{"exam_id":%d}`, id))
+	insertTask(t, db, domain.TaskKindReorderPages, domain.TaskStatusDone, `{"exam_id":999}`)
+	e, err := r.GetByID(t.Context(), id)
+	require.NoError(t, err)
+	require.NotNil(t, e.ReorderStatus)
+	require.Equal(t, domain.TaskStatusRunning, *e.ReorderStatus)
 }
 
 func TestExamRepoUpdate(t *testing.T) {

@@ -60,6 +60,7 @@ type PageSummary struct {
 // Summary produced two "summary" JSON keys. The three views (Summary /
 // Detail / Created) must not reuse one struct.
 type ExamDetail struct {
+	ReorderStatus *int          `json:"reorder_status,omitempty"`
 	ID            int64         `json:"id"`
 	Title         *string       `json:"title,omitempty"`
 	SubjectID     *int64        `json:"subject_id,omitempty"`
@@ -126,6 +127,7 @@ func NewExamSummary(p *domain.Exam) ExamSummary {
 
 func NewExamDetail(p *domain.Exam, pages []*domain.Page) ExamDetail {
 	out := ExamDetail{
+		ReorderStatus: p.ReorderStatus,
 		ID:            p.ID,
 		Title:         p.Title,
 		SubjectID:     p.SubjectID,

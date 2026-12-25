@@ -133,7 +133,9 @@ func (r *ExamRepoSQLite) Insert(ctx context.Context, p *domain.Exam) (int64, err
 func (r *ExamRepoSQLite) GetByID(ctx context.Context, id int64) (*domain.Exam, error) {
 	var p domain.Exam
 	err := r.readExt().GetContext(ctx, &p,
-		`SELECT `+examColumns+` FROM exams WHERE id = ?`, id)
+		`SELECT `+examColumns+`, (SELECT status FROM tasks WHERE kind = ?
+		 AND CASE WHEN json_valid(detail) THEN json_extract(detail, '$.exam_id') END = exams.id
+		 ORDER BY id DESC LIMIT 1) AS reorder_status FROM exams WHERE id = ?`, domain.TaskKindReorderPages, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domain.ErrNotFound
 	}

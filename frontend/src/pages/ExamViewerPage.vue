@@ -730,6 +730,7 @@ function pagesOpsSettled(
   expected: readonly (number | string)[],
   originalIds: ReadonlySet<number>,
 ): boolean {
+  if (detail.reorder_status !== undefined && detail.reorder_status !== TASK_STATUS.done) return false;
   if (detail.pages.length !== expected.length) return false;
   const wantedExisting = expected.filter((e): e is number => typeof e === "number");
   const wantedNew = expected.length - wantedExisting.length;

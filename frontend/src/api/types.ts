@@ -147,6 +147,7 @@ export type ExamSummary = {
 };
 
 export interface ExamDetail extends ExamSummary {
+  reorder_status?: number;
   summary_source?: number;
   /** Exam pages (detail page list, including page images needed for preview). */
   pages: PageSummary[];

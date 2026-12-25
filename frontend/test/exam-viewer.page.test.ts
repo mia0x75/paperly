@@ -931,7 +931,10 @@ const suite: TestSuite = {
       await flush();
       clickTitle(r.doc, "删除这页", 0); // delete 11 -> final [12]
       await flush();
-      // The first poll still gets the old detail (task incomplete) -> stay processing
+      viewerResponses["/api/exams/5"] = {
+        ...EXAM, reorder_status: 1, page_count: 1,
+        pages: [{ id: 12, page_index: 1, file_path: "/x/p2.png", sha256: "bb" }],
+      };
       clickButton(r.doc, "保存");
       await flush();
       assertIncludes(r.text, "页整理处理中", "入队后显示处理中");
