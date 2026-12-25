@@ -41,7 +41,7 @@ export interface MountResult {
    * Full calls, one-to-one with requests: method, JSON body (string), and multipart
    * form fields. For asserting save/upload payloads.
    */
-  calls: Array<{ method: string; url: string; body: string | null; form?: Record<string, string> }>;
+  calls: Array<{ method: string; url: string; body: string | null; form?: Record<string, string>; file?: File }>;
   /** Content captured from console.error and the vue errorHandler. */
   errors: string[];
   /** Navigation paths recorded by the test router (in order), for asserting router.push targets. */
@@ -139,7 +139,7 @@ function stubFetch(
   responses: Record<string, unknown>,
   fallback: unknown,
   requests: string[],
-  calls: Array<{ method: string; url: string; body: string | null; form?: Record<string, string> }>,
+  calls: MountResult["calls"],
 ): void {
   (globalThis as Record<string, unknown>).fetch = async (
     input: unknown,
@@ -160,7 +160,8 @@ function stubFetch(
       }
     }
     requests.push(url);
-    calls.push({ method, url, body: reqBody, form });
+    const file = raw instanceof FormData ? raw.get("file") : null;
+    calls.push({ method, url, body: reqBody, form, file: file && typeof file !== "string" ? file as File : undefined });
     for (const [key, responseBody] of Object.entries(responses)) {
       // The key may be written as "POST /api/kids" to constrain the method (when
       // one path has different GET/POST responses); a bare path substring key
@@ -208,7 +209,7 @@ export async function mountPage(
   const requests: string[] = [];
   const errors: string[] = [];
   const navigations: string[] = [];
-  const calls: Array<{ method: string; url: string; body: string | null; form?: Record<string, string> }> = [];
+  const calls: MountResult["calls"] = [];
   stubFetch(options.responses ?? {}, options.fallback ?? { code: 0, data: null }, requests, calls);
 
   const app = createApp(component);

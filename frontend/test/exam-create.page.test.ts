@@ -216,6 +216,7 @@ const suite: TestSuite = {
       await flush();
       const upload = r.calls.find(c => c.url.includes("/api/exams/upload"));
       assertEqual(upload?.form?.file, "a.png", "提交原始图片");
+      assertEqual(Array.from(new Uint8Array(await upload!.file!.arrayBuffer())).join(","), "1,2,3", "保留原图字节");
     }],
 
     ["标题在选择元数据后自动生成", async () => {
