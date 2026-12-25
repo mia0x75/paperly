@@ -72,13 +72,13 @@
             <StatusBadge variant="secondary">{{ b.tier }}</StatusBadge>
             <span class="text-muted-foreground text-sm font-normal tabular-nums">{{ humanBytes(b.bytes) }}</span>
             <span class="text-muted-foreground text-sm font-normal">{{ b.integrity }}</span>
-            <a
-              :href="backupDownloadURL(b.file_name)"
-              :download="b.file_name"
+            <button type="button"
+              :disabled="downloading"
+              @click="download(b.file_name)"
               class="text-foreground hover:bg-accent ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm transition-colors"
             >
               <Icon name="download" :size="14" />下载
-            </a>
+            </button>
           </li>
         </ul>
       </div>
@@ -93,7 +93,7 @@ import { useRefresh } from "../../lib/loading";
 import ErrorState from "../ErrorState.vue";
 import Icon from "../Icon.vue";
 import StatusBadge from "../StatusBadge.vue";
-import { backupDownloadURL, settingsApi, type BackupList } from "../../api/settings";
+import { downloadBackup, settingsApi, type BackupList } from "../../api/settings";
 import { metricsApi } from "../../api/metrics";
 import type { MetricsSummary } from "../../api/types";
 
@@ -108,6 +108,19 @@ const backups = ref<BackupList>({ items: [], total: 0, last_backup_at: "", has_b
 const loading = ref(false);
 const backingUp = ref(false);
 const error = ref("");
+const downloading = ref(false);
+
+async function download(name: string): Promise<void> {
+  downloading.value = true;
+  error.value = "";
+  try {
+    await downloadBackup(name);
+  } catch (e) {
+    if (!(e instanceof Error && e.name === "AbortError")) error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    downloading.value = false;
+  }
+}
 
 const diskPercent = computed(() => Math.round((summary.value?.storage.disk_used_ratio ?? 0) * 100));
 const diskText = computed(() => {

@@ -15,6 +15,7 @@
 import { assert, assertEqual, type TestSuite } from "./assert";
 import { resetDOM, testWindow } from "./setup";
 import { apiGet, fetchBlob, ApiError } from "../src/api/client";
+import { downloadBackup } from "../src/api/settings";
 import { PARENT_TOKEN_KEY } from "../src/lib/parentSession";
 import { KID_TOKEN_KEY } from "../src/lib/kidSession";
 
@@ -40,6 +41,7 @@ function stubFetchOnce(status: number, body: unknown): void {
       ok: status >= 200 && status < 300,
       status,
       json: async () => body,
+      body: new Response(new Uint8Array([0x89, 0x50])).body,
       blob: async () => new Blob([new Uint8Array([0x89, 0x50])]),
     };
   };
@@ -191,6 +193,23 @@ const suite: TestSuite = {
         "PIN 错不是会话失效，不清 token",
       );
       assertEqual(testWindow.location.pathname, "/", "凭证错不得跳转");
+    }],
+
+    ["备份下载携带家长凭据并流式写入压缩包", async () => {
+      resetDOM();
+      log = [];
+      testWindow.localStorage.setItem(PARENT_TOKEN_KEY, "jwt-backup");
+      stubFetchOnce(200, { code: 0, data: null });
+      let bytes = 0;
+      let name = "";
+      await downloadBackup("paperly_1.db", async ({ suggestedName }) => {
+        name = suggestedName;
+        return { createWritable: async () => new WritableStream<Uint8Array>({ write(chunk) { bytes += chunk.length; } }) };
+      });
+      assert(bytes > 0, "应写入文件");
+      assertEqual(name, "paperly_1.tar.gz", "归档文件名");
+      assertEqual(log[0]?.headers["authorization"], "Bearer jwt-backup", "下载凭据");
+      assertEqual(log[0]?.url, "/api/admin/backups/paperly_1.db/download", "下载路径");
     }],
 
     ["fetchBlob：页图凭证走请求头（Authorization），不进 URL", async () => {

@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPost, apiPut } from "./client";
+import { apiDelete, apiGet, apiPost, apiPut, fetchBytes } from "./client";
 import type {
   KnowledgePoint,
   KnowledgePointSummary,
@@ -124,12 +124,24 @@ export interface BackupList {
   has_backup: boolean;
 }
 
-/**
- * backupDownloadURL assembles a direct backup download link.
- *
- * Deliberately <a download>, not fetch + Blob: a several-hundred-MB package in memory
- * can crash the tab on a 4GB Box; native download skips the JS heap.
- */
-export function backupDownloadURL(fileName: string): string {
-  return `/api/admin/backups/${encodeURIComponent(fileName)}/download`;
+type SavePicker = (options: { suggestedName: string }) => Promise<{
+  createWritable(): Promise<WritableStream<Uint8Array>>;
+}>;
+
+export async function downloadBackup(fileName: string,
+  pick = (window as Window & { showSaveFilePicker?: SavePicker }).showSaveFilePicker?.bind(window),
+): Promise<void> {
+  const suggestedName = fileName.replace(/\.db$/, ".tar.gz");
+  const file = await pick?.({ suggestedName });
+  const response = await fetchBytes(`/admin/backups/${encodeURIComponent(fileName)}/download`);
+  if (!response.body) throw new Error("备份下载内容为空");
+  if (file) {
+    await response.body.pipeTo(await file.createWritable());
+    return;
+  }
+  const link = document.createElement("a");
+  link.download = suggestedName;
+  link.href = URL.createObjectURL(await response.blob());
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }

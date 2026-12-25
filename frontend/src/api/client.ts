@@ -307,7 +307,7 @@ export function apiUploadMany<T>(
  * and is cleared on every path; callers treat timeout like any other fetch
  * failure (ExamViewerPage retries boundedly, then keeps the placeholder).
  */
-export async function fetchBlob(path: string, timeoutMs: number = BLOB_TIMEOUT_MS): Promise<Blob> {
+export async function fetchBytes(path: string, timeoutMs: number = BLOB_TIMEOUT_MS): Promise<Response> {
   const headers = new Headers();
   const picked = chooseKid();
   if (picked.token !== "") headers.set("Authorization", `Bearer ${picked.token}`);
@@ -342,7 +342,11 @@ export async function fetchBlob(path: string, timeoutMs: number = BLOB_TIMEOUT_M
       err?.detail ?? "",
     );
   }
-  return response.blob();
+  return response;
+}
+
+export async function fetchBlob(path: string, timeoutMs?: number): Promise<Blob> {
+  return (await fetchBytes(path, timeoutMs)).blob();
 }
 
 /**
