@@ -81,10 +81,7 @@ type TaskStore interface {
 type KidStore interface {
 	// GetByID fetches a student; returns domain.ErrNotFound if absent.
 	GetByID(ctx context.Context, id int64) (*domain.Kid, error)
-	// Update updates mutable fields (grade advance uses it to change grade).
-	Update(ctx context.Context, kid *domain.Kid) error
-	// Graduate sets graduation status=2.
-	Graduate(ctx context.Context, id int64) error
+	AdvanceGrade(ctx context.Context, id int64, enrolled, target int) error
 }
 
 // PageStore is the subset of domain.PageRepository that the Worker needs (the reorder task inserts

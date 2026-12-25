@@ -85,16 +85,18 @@ func (f *fakeKidStore) GetByID(_ context.Context, id int64) (*domain.Kid, error)
 	return k, nil
 }
 
-func (f *fakeKidStore) Update(_ context.Context, kid *domain.Kid) error {
-	f.updates = append(f.updates, kid)
-	if f.kids != nil {
-		f.kids[kid.ID] = kid
+func (f *fakeKidStore) AdvanceGrade(_ context.Context, id int64, enrolled, target int) error {
+	kid := f.kids[id]
+	if kid == nil || kid.Grade != enrolled || kid.Status != domain.KidStatusActive {
+		return domain.ErrNotFound
 	}
-	return nil
-}
-
-func (f *fakeKidStore) Graduate(_ context.Context, id int64) error {
-	f.graduated = append(f.graduated, id)
+	if target > 12 {
+		kid.Status = domain.KidStatusGraduated
+		f.graduated = append(f.graduated, id)
+	} else {
+		kid.Grade = target
+		f.updates = append(f.updates, kid)
+	}
 	return nil
 }
 

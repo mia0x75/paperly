@@ -93,6 +93,20 @@ func (r *KidRepoSQLite) List(ctx context.Context, filter domain.ListKidsFilter) 
 	return kids, nil
 }
 
+// AdvanceGrade changes only the school fields if the enrollment still matches.
+func (r *KidRepoSQLite) AdvanceGrade(ctx context.Context, id int64, enrolled, target int) error {
+	status := domain.KidStatusActive
+	if target > 12 {
+		target, status = enrolled, domain.KidStatusGraduated
+	}
+	res, err := r.writeExt().ExecContext(ctx, `UPDATE kids SET grade = ?, status = ?, updated_at = CURRENT_TIMESTAMP
+		WHERE id = ? AND grade = ? AND status = ?`, target, status, id, enrolled, domain.KidStatusActive)
+	if err != nil {
+		return fmt.Errorf("advance grade: %w", err)
+	}
+	return affectedOrNotFound(res, "kid")
+}
+
 // Update writes the kid's mutable fields (name/grade/gender/avatar) and bumps
 // updated_at via the write pool. access_code/pin_hash have dedicated paths of their own.
 func (r *KidRepoSQLite) Update(ctx context.Context, s *domain.Kid) error {

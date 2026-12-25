@@ -21,6 +21,20 @@ func newTestKid(name, code string) *domain.Kid {
 	}
 }
 
+func TestAdvanceGradePreservesProfile(t *testing.T) {
+	ctx := t.Context()
+	r := NewKidRepoSQLite(openTestDB(t))
+	id, err := r.Insert(ctx, newTestKid("新名字", "test1234"))
+	require.NoError(t, err)
+	require.NoError(t, r.AdvanceGrade(ctx, id, 9, 10))
+	require.ErrorIs(t, r.AdvanceGrade(ctx, id, 9, 13), domain.ErrNotFound)
+	k, err := r.GetByID(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, "新名字", k.Name)
+	require.Equal(t, 10, k.Grade)
+	require.Equal(t, domain.KidStatusActive, k.Status)
+}
+
 func TestKidRepoInsertGetRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)

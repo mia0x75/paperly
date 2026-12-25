@@ -63,15 +63,11 @@ func handleAdvanceGrade(ctx context.Context, deps Deps, task *domain.Task) error
 	}
 
 	rawTarget := d.TargetGrade + (domain.CurrentSchoolYear(deps.Clock()) - d.EnrolledYear)
-	if rawTarget > 12 {
-		if err := deps.Kids.Graduate(ctx, d.KidID); err != nil {
-			return err
+	if err := deps.Kids.AdvanceGrade(ctx, d.KidID, d.EnrolledGrade, rawTarget); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return skip("enrollment changed")
 		}
-	} else {
-		kid.Grade = rawTarget
-		if err := deps.Kids.Update(ctx, kid); err != nil {
-			return err
-		}
+		return err
 	}
 
 	// Notify only after a successful advance; a notice failure does not roll back the result.
