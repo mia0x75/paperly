@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -14,9 +15,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
-	"go.uber.org/zap"
 
-	"paperly/cmd/server/logging"
 	"paperly/internal/api"
 	"paperly/internal/auth"
 	"paperly/internal/backup"
@@ -40,11 +39,8 @@ var (
 
 func main() {
 	// main init failure may panic (AGENTS.md F11: panic allowed only for main init).
-	logger, err := zap.NewProduction()
-	if err != nil {
-		panic(fmt.Errorf("init logger: %w", err))
-	}
-	defer func() { _ = logger.Sync() }()
+	logger := newLogger(os.Stderr)
+	slog.SetDefault(logger)
 
 	printBanner()
 
@@ -69,23 +65,19 @@ func main() {
 	}
 	defer func() {
 		if err := db.Close(); err != nil {
-			logger.Error("close database", zap.Error(err))
+			logger.Error("close database", "error", err)
 		}
 	}()
-	logger.Info("database opened", zap.String("path", dbPath))
+	logger.Info("database opened", "path", dbPath)
 
 	e := echo.New()
-	// Echo v5's Logger is a *slog.Logger; use a zap bridge handler to unify log format.
-	// The same bridge instance is shared by echo and the auth middleware so all logs go through
-	// zap structured output.
-	slogLogger := slog.New(logging.NewSlogHandler(logger))
-	e.Logger = slogLogger
+	e.Logger = logger
 
 	// Middleware order follows AGENTS.md: Recover -> Logger -> CORS -> (JWT ->) Validator -> Handler.
 	// The single binary serves frontend and backend from the same origin, so no CORS is needed;
 	// during development frontend/dev-proxy.ts performs same-origin reverse proxying.
 	e.Use(middleware.Recover())
-	// Access log: Echo v5 uses RequestLogger (slog backend), emitted as structured JSON via zap.
+	// Access log: Echo v5's RequestLogger emits through the standard-library slog logger.
 	e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
 		LogLatency:  true,
 		LogMethod:   true,
@@ -95,20 +87,20 @@ func main() {
 		LogValuesFunc: func(_ *echo.Context, v middleware.RequestLoggerValues) error {
 			if v.Error != nil || v.Status >= http.StatusInternalServerError {
 				logger.Error("request error",
-					zap.String("method", v.Method),
-					zap.String("uri", v.URI),
-					zap.Int("status", v.Status),
-					zap.Duration("latency", v.Latency),
-					zap.String("remote_ip", v.RemoteIP),
-					zap.Error(v.Error),
+					"method", v.Method,
+					"uri", v.URI,
+					"status", v.Status,
+					"latency", v.Latency,
+					"remote_ip", v.RemoteIP,
+					"error", v.Error,
 				)
 				return nil
 			}
 			logger.Info("request",
-				zap.String("method", v.Method),
-				zap.String("uri", v.URI),
-				zap.Int("status", v.Status),
-				zap.Duration("latency", v.Latency),
+				"method", v.Method,
+				"uri", v.URI,
+				"status", v.Status,
+				"latency", v.Latency,
 			)
 			return nil
 		},
@@ -170,11 +162,11 @@ func main() {
 	if err != nil {
 		panic(fmt.Errorf("init jwt key: %w", err))
 	}
-	logger.Info("jwt key ready", zap.String("path", filepath.Join(dataDir, auth.KeyName)))
+	logger.Info("jwt key ready", "path", filepath.Join(dataDir, auth.KeyName))
 	authSvc := service.NewAuthService(userRepo, kidRepo, jwtStore)
-	requireAny := httpmw.RequireAnyAudience(slogLogger, jwtStore, authSvc)
-	requireParent := httpmw.RequireAudience(slogLogger, jwtStore, authSvc, httpmw.AudienceParent)
-	requireKid := httpmw.RequireAudience(slogLogger, jwtStore, authSvc, httpmw.AudienceKid)
+	requireAny := httpmw.RequireAnyAudience(logger, jwtStore, authSvc)
+	requireParent := httpmw.RequireAudience(logger, jwtStore, authSvc, httpmw.AudienceParent)
+	requireKid := httpmw.RequireAudience(logger, jwtStore, authSvc, httpmw.AudienceKid)
 	// /api/me* is a single group with three entries split by token audience; constructor params are
 	// (requireAny, requireParent).
 	authHandler := api.NewAuthHandler(authSvc, requireAny, requireParent)
@@ -185,18 +177,18 @@ func main() {
 	// First-start onboarding: if the seed directory is empty, copy the built-in six-subject seed from
 	// embed.FS (idempotent, never overwrites modified files).
 	if seedRes, err := seed.EnsureSeed(dataDir); err != nil {
-		logger.Warn("ensure builtin seed failed", zap.Error(err))
+		logger.Warn("ensure builtin seed failed", "error", err)
 	} else if len(seedRes.Copied) > 0 {
-		logger.Info("builtin seed bootstrapped", zap.Strings("copied", seedRes.Copied))
+		logger.Info("builtin seed bootstrapped", "copied", seedRes.Copied)
 	}
 
 	// subjects dictionary import (idempotent, deduplicated by code).
 	if rows, err := seed.LoadSubjects(ctx, dataDir); err != nil {
-		logger.Warn("load subjects seed failed", zap.Error(err))
+		logger.Warn("load subjects seed failed", "error", err)
 	} else if n, err := subjectRepo.ImportSeed(ctx, rows); err != nil {
-		logger.Warn("import subjects seed failed", zap.Error(err))
+		logger.Warn("import subjects seed failed", "error", err)
 	} else if n > 0 {
-		logger.Info("subjects seed inserted", zap.Int64("inserted", n))
+		logger.Info("subjects seed inserted", "inserted", n)
 	}
 
 	// Ops (backup / health check / import / daily maintenance).
@@ -215,11 +207,11 @@ func main() {
 	// When onboarding is incomplete, the four users/kids setup paths are allowed anonymously
 	// (Welcome first-start guide); all other requests and post-onboarding behavior are unchanged and
 	// still gated by auth. See the middleware comment for fail-closed.
-	onbBypass := httpmw.WithOnboardingBypass(slogLogger, requireParent, onboardingSvc)
+	onbBypass := httpmw.WithOnboardingBypass(logger, requireParent, onboardingSvc)
 	// Same bypass but gated by requireAny (parent or kid): the subject dictionary is
 	// read by both sides, so its post-onboarding auth must stay requireAny while still
 	// allowing the anonymous GET /api/subjects the onboarding kid form needs.
-	onbBypassAny := httpmw.WithOnboardingBypass(slogLogger, requireAny, onboardingSvc)
+	onbBypassAny := httpmw.WithOnboardingBypass(logger, requireAny, onboardingSvc)
 
 	backupSvc := backup.NewService(opsRepo, metricRepo, dataDir)
 	healthSvc := health.NewService(opsRepo, metricRepo, cursorRepo, dataDir)
@@ -256,11 +248,11 @@ func main() {
 	// Daily maintenance scheduler + background task Worker share one set of narrow interface
 	// implementations; main only assembles, never implements. Both run as resident goroutines and
 	// exit gracefully with runCtx (process signals).
-	maintenanceSvc := maintenance.NewService(metricRepo, opsRepo, taskRepo, kidRepo, opsRepo, dataDir, slogLogger)
-	maintenanceScheduler := maintenance.NewScheduler(maintenanceSvc, cursorRepo, slogLogger)
+	maintenanceSvc := maintenance.NewService(metricRepo, opsRepo, taskRepo, kidRepo, opsRepo, dataDir, logger)
+	maintenanceScheduler := maintenance.NewScheduler(maintenanceSvc, cursorRepo, logger)
 
 	taskWorker := worker.Deps{
-		Log:     slogLogger,
+		Log:     logger,
 		DataDir: dataDir,
 		Tasks:   taskRepo,
 		Wake:    wake.Wake(),
@@ -278,7 +270,7 @@ func main() {
 	e.GET("/health", func(c *echo.Context) error {
 		displayTag, err := db.Health(c.Request().Context())
 		if err != nil {
-			logger.Error("health probe failed", zap.Error(err))
+			logger.Error("health probe failed", "error", err)
 			return c.JSON(http.StatusInternalServerError, map[string]any{
 				"status":    "error",
 				"db_status": "error",
@@ -358,7 +350,7 @@ func main() {
 	// /api/* and /health routes above). The frontend build output is embedded into the single
 	// binary via go:embed; when not built, a warning is printed and it is skipped.
 	if spa, err := web.Handler(); err != nil {
-		logger.Warn("frontend assets unavailable; SPA routes disabled", zap.Error(err))
+		logger.Warn("frontend assets unavailable; SPA routes disabled", "error", err)
 	} else {
 		e.GET("/*", echo.WrapHandler(spa))
 	}
@@ -374,9 +366,9 @@ func main() {
 	go worker.Run(runCtx, taskWorker)
 
 	logger.Info("server started",
-		zap.String("addr", addr),
-		zap.String("version", version),
-		zap.String("build_time", buildTime),
+		"addr", addr,
+		"version", version,
+		"build_time", buildTime,
 	)
 
 	if err := (echo.StartConfig{
@@ -385,7 +377,12 @@ func main() {
 		HidePort:        true,
 		GracefulTimeout: 10 * time.Second,
 	}).Start(runCtx, e); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		logger.Fatal("server error", zap.Error(err))
+		logger.Error("server error", "error", err)
+		os.Exit(1)
 	}
 	logger.Info("server stopped")
+}
+
+func newLogger(w io.Writer) *slog.Logger {
+	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{AddSource: true}))
 }
