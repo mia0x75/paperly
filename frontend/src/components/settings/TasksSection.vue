@@ -261,7 +261,7 @@ const durationText = computed<string>(() =>
   taskDurationText(detail.value?.started_at ?? "", detail.value?.finished_at ?? ""),
 );
 
-let copiedTimer: ReturnType<typeof setTimeout> | null = null;
+let copiedTimer: number | null = null;
 
 async function copyText(text: string): Promise<void> {
   if (text === "" || text === "—") return;

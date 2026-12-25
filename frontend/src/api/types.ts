@@ -123,7 +123,7 @@ export const EXAM_STATUS = { ACTIVE: 1, DELETED: 2 } as const;
  * The title is pre-filled by genTitle (editable); the summary is the exam digest
  * shown as the exam name in the list when a title reads better.
  */
-export interface ExamSummary {
+export type ExamSummary = {
   id: number;
   /** Exam title (frontend pre-fills via genTitle, parent may edit). undefined when unnamed. */
   title?: string;
@@ -144,7 +144,7 @@ export interface ExamSummary {
   summary?: string;
   /** Digitized page count. */
   page_count: number;
-}
+};
 
 export interface ExamDetail extends ExamSummary {
   summary_source?: number;

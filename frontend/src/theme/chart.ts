@@ -170,7 +170,7 @@ export function buildLineData(
   theme: ChartTheme,
   categories: string[],
   series: ChartSeriesInput[],
-): { labels: string[]; datasets: Record<string, unknown>[] } {
+) {
   // Expanded palette: 12 distinct line colors (5 design + golden-angle supplements) so a
   // 6th kid does not silently reuse the 1st kid's color; % still caps the true ceiling.
   const palette = expandPalette(theme.palette);

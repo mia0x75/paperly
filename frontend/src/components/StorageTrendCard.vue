@@ -122,7 +122,7 @@ const lineData = computed(() => {
       // slow growth stays a visible slope instead of a zero line.
       // Area chart: fill to origin (clipped to the chart bottom when 0 is outside the visible range), 22% translucent band
       yAxisID: i === 0 ? "y" : "y1",
-      fill: "origin",
+      fill: "origin" as const,
       backgroundColor: withAlpha(String(ds.borderColor ?? ""), AREA_FILL_ALPHA),
       // Generic is a 0.35 deflection line; this card raises tension for a smoother curve (sharp corners
       // slightly overshoot the actual value, but it's enough to express a trend)

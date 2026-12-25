@@ -48,11 +48,11 @@ import type { Dashboard } from "../api/types";
  */
 const kidSession = useKidSessionStore();
 
-const trendDays = ref(30);
+const trendDays = ref<7 | 30>(30);
 const dashboard = ref<Dashboard | null>(null);
 const error = ref("");
 
-function onTrendDays(days: number): void {
+function onTrendDays(days: 7 | 30): void {
   trendDays.value = days;
   void reload();
 }

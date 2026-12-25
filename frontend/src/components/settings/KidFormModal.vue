@@ -175,7 +175,7 @@ const TRACK_BUTTONS: readonly { value: number; label: string }[] = KID_TRACK_OPT
   (o) => o.value !== KID_TRACK.UNDECIDED,
 );
 
-const form = reactive({ name: "", grade: 0, gender: -1, track: KID_TRACK.UNDECIDED, pin: "" });
+const form = reactive<KidFormValue & { pin: string }>({ name: "", grade: 0, gender: -1, track: KID_TRACK.UNDECIDED, pin: "" });
 
 const trackEnabled = computed(() => form.grade >= TRACK_MIN_GRADE);
 

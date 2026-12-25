@@ -183,7 +183,7 @@ const TREND_WINDOWS = [7, 30] as const;
 const props = defineProps<{
   data: Dashboard;
   kidId: number;
-  trendDays: number;
+  trendDays: 7 | 30;
   isKid?: boolean;
   /**
    * Parent-side multi-kid persistence series; null/undefined = not loaded or
@@ -214,7 +214,7 @@ const row2Title = computed(() => {
   return `${props.data.kid.name}的坚持度`;
 });
 
-const emit = defineEmits<{ "update:trendDays": [days: number] }>();
+const emit = defineEmits<{ "update:trendDays": [days: 7 | 30] }>();
 
 const { resolved } = useThemeMode();
 
@@ -250,7 +250,7 @@ const lineData = computed(() => {
   let series: { name: string; data: number[] }[] = [
     { name: `我的归档趋势`, data: props.data.series.map((p) => p.count) },
   ];
-  if (showAllKids.value && props.allKids !== null) {
+  if (showAllKids.value && props.allKids) {
     categories = props.allKids[0]!.series.map((p) => p.date);
     series = props.allKids.map((k) => ({ name: k.name, data: k.series.map((p) => p.count) }));
   }
@@ -263,7 +263,7 @@ const lineData = computed(() => {
     datasets: data.datasets.map((ds, i) => {
       const isHero =
         !showAllKids.value ||
-        (props.allKids !== null && props.allKids[i]?.kid_id === props.kidId);
+        props.allKids?.[i]?.kid_id === props.kidId;
       return {
         ...ds,
         fill: (isHero ? "origin" : false) as "origin" | false,

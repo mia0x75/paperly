@@ -94,7 +94,7 @@ const router = useRouter();
 const kidStore = useKidStore();
 const { selectedId, list } = storeToRefs(kidStore);
 
-const trendDays = ref(30);
+const trendDays = ref<7 | 30>(30);
 const dashboard = ref<Dashboard | null>(null);
 const error = ref("");
 const metrics = ref<MetricsSummary | null>(null);
@@ -155,7 +155,7 @@ function goCreateKid(): void {
   void router.push({ name: "kids" });
 }
 
-function onTrendDays(days: number): void {
+function onTrendDays(days: 7 | 30): void {
   trendDays.value = days;
 }
 

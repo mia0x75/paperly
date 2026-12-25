@@ -31,7 +31,7 @@
            section is already a solid bg-card, so no extra card wrapper is needed,
            avoiding two same-colored layers. -->
       <template v-if="loading || items.length > 0">
-        <Table :columns="columns" :data="rows">
+        <Table :columns="columns" :data="items">
         <!-- The title is the entry point: click it to open detail (consistent with
              the home page). The trailing column no longer holds a "detail" button,
              since one action occupying a column would eat horizontal space, and
@@ -69,7 +69,7 @@
           {{ row.exam_date ?? "—" }}
         </template>
         <template #cell-kid_id="{ row }">
-          {{ kidNameById(kidStore.list, row.kid_id as number | null) }}
+          {{ kidNameById(kidStore.list, row.kid_id) }}
         </template>
         <template #cell-page_count="{ row }">
           <span class="tabular-nums">{{ row.page_count }} 页</span>
@@ -198,12 +198,6 @@ const scopeKidId = computed<number | null>(() => {
 const items = computed(() => data.value?.items ?? []);
 /** Display-only page number (not a query param). */
 const pageNo = computed(() => cursorStack.value.length);
-
-// Table's generic needs Record<string, unknown>; ExamSummary has none — convert here,
-// don't touch the domain contract.
-const rows = computed<Record<string, unknown>[]>(
-  () => items.value as unknown as Record<string, unknown>[],
-);
 
 // Ownership column is parent-side only (kid side is always self — marking it would be redundant).
 const columns = computed<TableColumn[]>(() => [

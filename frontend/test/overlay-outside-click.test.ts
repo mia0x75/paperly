@@ -38,7 +38,7 @@ const OPTIONS = [
  */
 const Host = defineComponent({
   setup() {
-    const grade = ref<number | null>(null);
+    const grade = ref<string | number | null>(null);
     const date = ref("");
     return { grade, date, OPTIONS };
   },
@@ -51,7 +51,7 @@ const Host = defineComponent({
           h("span", "年级"),
           h(Select, {
             modelValue: this.grade,
-            "onUpdate:modelValue": (v: number) => {
+            "onUpdate:modelValue": (v: string | number) => {
               this.grade = v;
             },
             options: OPTIONS,
