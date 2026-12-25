@@ -75,7 +75,6 @@ func (h *ExamHandler) Update(c *echo.Context) error {
 		ExamType      *int    `json:"exam_type"`
 		ExamDate      *string `json:"exam_date"`
 		KidID         *int64  `json:"kid_id"`
-		Summary       *string `json:"summary"`
 		SummarySource *int    `json:"summary_source"`
 	}
 	if err := c.Bind(&req); err != nil {
@@ -102,7 +101,6 @@ func (h *ExamHandler) Update(c *echo.Context) error {
 		ExamType:      req.ExamType,
 		ExamDate:      req.ExamDate,
 		KidID:         req.KidID,
-		Summary:       req.Summary,
 		SummarySource: req.SummarySource,
 	})
 	if err != nil {

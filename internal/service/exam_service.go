@@ -79,7 +79,6 @@ type UpdateExamReq struct {
 	ExamType      *int
 	ExamDate      *string
 	KidID         *int64
-	Summary       *string
 	SummarySource *int
 }
 
@@ -342,8 +341,6 @@ func (s *ExamService) Update(ctx context.Context, id int64, req UpdateExamReq) (
 	existing.ExamType = req.ExamType
 	existing.ExamDate = examDate
 	existing.KidID = req.KidID
-	existing.Summary = req.Summary
-	existing.SummarySource = req.SummarySource
 
 	if err := s.repo.Update(ctx, existing); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {

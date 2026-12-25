@@ -412,7 +412,7 @@ func TestAPIExamUpdateAndSoftDelete(t *testing.T) {
 	require.Equal(t, http.StatusOK, status)
 	detail := resp["data"].(map[string]any)
 	require.EqualValues(t, 10, detail["grade"])
-	require.Equal(t, "有折痕", detail["summary"])
+	require.Nil(t, detail["summary"], "旧客户端发送的总结不能覆盖独立编辑的内容")
 
 	status, _ = doJSON(t, e, http.MethodDelete, "/api/exams/"+id1, "")
 	require.Equal(t, http.StatusNoContent, status)

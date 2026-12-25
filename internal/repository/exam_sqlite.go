@@ -227,7 +227,7 @@ func (r *ExamRepoSQLite) List(ctx context.Context, f domain.ListExamFilter) ([]*
 }
 
 // Update writes the exam's editable fields
-// (subject_id/grade/exam_type/exam_date/kid_id/summary) through the write pool.
+// (title/subject_id/grade/exam_type/exam_date/kid_id) through the write pool.
 // uploaded_by is a done fact — editing shouldn't rewrite "who uploaded it" — so it's
 // left alone.
 func (r *ExamRepoSQLite) Update(ctx context.Context, p *domain.Exam) error {
@@ -235,7 +235,7 @@ func (r *ExamRepoSQLite) Update(ctx context.Context, p *domain.Exam) error {
 UPDATE exams SET
 	title = :title,
 	subject_id = :subject_id, grade = :grade, exam_type = :exam_type,
-	exam_date = :exam_date, kid_id = :kid_id, summary = :summary,
+	exam_date = :exam_date, kid_id = :kid_id,
 	updated_at = CURRENT_TIMESTAMP
 WHERE id = :id`, newExamWrite(p))
 	if err != nil {

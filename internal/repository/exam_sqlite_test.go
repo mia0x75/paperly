@@ -160,14 +160,16 @@ func TestExamRepoUpdate(t *testing.T) {
 	got, err := repo.GetByID(ctx, id)
 	require.NoError(t, err)
 	grade := 8
-	summary := "更新备注"
+	ok, err := repo.UpdateSummary(ctx, id, "", "更新备注")
+	require.NoError(t, err)
+	require.True(t, ok)
 	got.Grade = &grade
-	got.Summary = &summary
 	require.NoError(t, repo.Update(ctx, got))
 
 	again, err := repo.GetByID(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, 8, *again.Grade)
+	require.NotNil(t, again.Summary)
 	require.Equal(t, "更新备注", *again.Summary)
 
 	require.ErrorIs(t, repo.Update(ctx, &domain.Exam{ID: 99999}), domain.ErrNotFound)

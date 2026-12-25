@@ -579,7 +579,6 @@ async function save(): Promise<void> {
       exam_type: form.examType,
       exam_date: form.examDate || null,
       kid_id: isKid.value ? (exam.value?.kid_id ?? null) : (form.kidId > 0 ? form.kidId : null),
-      summary: exam.value?.summary ?? null,
     });
     // Update response omits pages (detail without gallery); editing never touches them —
     // merge the local gallery (+ derived page_count) instead of re-GET.

@@ -219,7 +219,6 @@ export interface UpdateExamReq {
   exam_date: string | null;
   /** Owning kid. null = unassign. Uploader uploaded_by is immutable. */
   kid_id: number | null;
-  summary?: string | null;
 }
 
 export interface UploadExamResponse {
