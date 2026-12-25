@@ -14,7 +14,6 @@
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.3.5",
-    "@tailwindcss/vite": "^4.3.5",
     "@types/bun": "latest",
     "happy-dom": "^20.14.6",
     "tailwindcss": "4",
