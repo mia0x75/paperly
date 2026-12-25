@@ -19,7 +19,7 @@
     "happy-dom": "^20.14.6",
     "tailwindcss": "4",
     "typescript": "^5.9.3",
-    "vue-tsc": "^3.3.11"
+    "vue-tsc": "^3.3.13"
   },
   "dependencies": {
     "@internationalized/date": "^3.12.4",
