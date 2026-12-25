@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -39,7 +40,7 @@ func (s *Service) StreamExport(ctx context.Context, fileName string) (io.ReadClo
 
 	pr, pw := io.Pipe()
 	go func() {
-		pw.CloseWithError(writeExport(ctx, pw, dir))
+		pw.CloseWithError(writeExport(ctx, pw, dir, fileName))
 	}()
 	return pr, nil
 }
@@ -61,27 +62,27 @@ func (s *Service) resolveBackupDir(_ context.Context, fileName string) (string, 
 	return "", fmt.Errorf("%w: %s", ErrBackupNotFound, fileName)
 }
 
-func writeExport(ctx context.Context, w io.Writer, dir string) error {
+func writeExport(ctx context.Context, w io.Writer, dir, name string) error {
 	gz := gzip.NewWriter(w)
 	defer func() { _ = gz.Close() }()
 	tw := tar.NewWriter(gz)
 	defer func() { _ = tw.Close() }()
 
 	base := filepath.Dir(dir)
-	// Use os.ReadDir rather than filepath.WalkDir: a backup directory may
-	// already contain tens of thousands of assets files, and WalkDir's
-	// recursive tree is actually slower on large backups; only one flat level
-	// is needed here (a backup directory is itself flat: db + manifest +
-	// assets/ two levels).
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return fmt.Errorf("read backup dir: %w", err)
-	}
-	for _, e := range entries {
+	stem := name[:len(name)-len(".db")]
+	assets := copiedDirName("assets", stem[len(backupFilePrefix):])
+	for _, part := range []string{name, stem + ".manifest.json", assets} {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := writeTarEntry(tw, base, dir, e); err != nil {
+		info, err := os.Lstat(filepath.Join(dir, part))
+		if part == assets && os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := writeTarEntry(tw, base, dir, fs.FileInfoToDirEntry(info)); err != nil {
 			return err
 		}
 	}

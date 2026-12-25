@@ -43,13 +43,14 @@ func tarNames(t *testing.T, r io.ReadCloser) []string {
 // Entry names carry the tier directory (weekly/...) so that on extraction you
 // can tell at a glance which tier the package came from; per the requirements,
 // a backup directory only holds db + manifest, no assets.
-func TestStreamExportPacksWholeBackupDir(t *testing.T) {
+func TestStreamExportPacksSelectedSnapshot(t *testing.T) {
 	ctx := context.Background()
 	svc, _, _, _ := newTestService(t, fixedNow())
 
 	m, _, err := svc.Create(ctx)
 	require.NoError(t, err)
 	name := backupFilePrefix + m.Timestamp + ".db"
+	seedSnapshot(t, filepath.Join(svc.backupRoot(), "weekly"), "20260921_030000")
 
 	rc, err := svc.StreamExport(ctx, name)
 	require.NoError(t, err)
