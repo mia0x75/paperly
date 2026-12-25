@@ -29,6 +29,7 @@ RUN apk add --no-cache wget
 WORKDIR /app
 COPY --from=backend /paperly /app/paperly
 ENV PAPERLY_DATA_DIR=/data
+ENV PAPERLY_CONFIG=/data/config.json
 EXPOSE 8080
 VOLUME /data
 # Probe port follows PAPERLY_ADDR (default 8080); /health needs no auth.

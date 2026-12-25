@@ -87,6 +87,8 @@ cd frontend && bun run dev   # 前端开发代理
 
 优先级：环境变量 > `config.json`（可执行文件同目录，可用 `PAPERLY_CONFIG` 指定）> 代码默认值。
 
+Docker 镜像默认将配置写到持久卷 `/data/config.json`。旧容器若在 `/app/config.json` 保存过设置，请在重建前将其复制到卷内，避免覆盖已有配置。
+
 | 配置 | env | 默认 | 说明 |
 |------|-----|------|------|
 | 数据目录 | `PAPERLY_DATA_DIR` | `<exe>/data` | 存放主库、附件、备份 |
