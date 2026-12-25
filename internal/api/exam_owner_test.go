@@ -1,13 +1,32 @@
 package api
 
 import (
+	"github.com/labstack/echo/v5"
 	"net/http"
+	httpmw "paperly/internal/http/middleware"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
 // --- HTTP contract for exam ownership ---
+
+func TestKidUploader(t *testing.T) {
+	e := newPaperTestServer(t)
+	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			c.Set(string(httpmw.CtxAudience), httpmw.AudienceKid)
+			c.Set(string(httpmw.CtxKidID), int64(7))
+			return next(c)
+		}
+	})
+	status, resp := uploadMultipart(t, e, "/api/exams/upload", "a.png", pngDoc("kid"), map[string]string{"kid_id": "8"})
+	require.Equal(t, http.StatusOK, status)
+	_, body := getJSON(t, e, "/api/exams/"+itoa(body2int(t, resp["data"].(map[string]any)["id"])))
+	data := body["data"].(map[string]any)
+	require.EqualValues(t, 7, data["kid_id"])
+	require.EqualValues(t, 2, data["uploaded_by"])
+}
 
 func TestUploadAcceptsKidID(t *testing.T) {
 	e := newPaperTestServer(t)

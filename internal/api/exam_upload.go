@@ -82,7 +82,7 @@ func (h *ExamHandler) Upload(c *echo.Context) error {
 		ExamType:   optIntForm(c, "exam_type"),
 		ExamDate:   optFormValue(c, "exam_date"),
 		Summary:    optFormValue(c, "summary"),
-		UploadedBy: domain.UploadedByParent, // decided server-side (fixed to parent without auth)
+		UploadedBy: domain.UploadedByParent,
 	}
 	if v := optFormValue(c, "subject_id"); v != nil {
 		id, err := strconv.ParseInt(*v, 10, 64)
@@ -93,6 +93,7 @@ func (h *ExamHandler) Upload(c *echo.Context) error {
 	}
 	aud := httpmw.AudienceFromCtx(c)
 	if aud == httpmw.AudienceKid {
+		req.UploadedBy = domain.UploadedByKid
 		kidID := httpmw.KidIDFromCtx(c)
 		if kidID > 0 {
 			req.KidID = &kidID
