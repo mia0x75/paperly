@@ -63,6 +63,7 @@ func (f *fakeDBLocator) DBSize(context.Context) (int64, error) { return f.size, 
 
 // fakeTaskStore is an in-memory TaskStore: it records cleanup and collects enqueues.
 type fakeTaskStore struct {
+	years       map[int64]int
 	clearedDays int
 	inserted    []*domain.Task
 	err         error
@@ -74,6 +75,20 @@ func (f *fakeTaskStore) ClearOlderThan(_ context.Context, days int) (int64, erro
 		return 0, f.err
 	}
 	return 1, nil
+}
+
+func (f *fakeTaskStore) InsertGradeOnce(ctx context.Context, id int64, year int, task *domain.Task) (bool, error) {
+	if f.years == nil {
+		f.years = make(map[int64]int)
+	}
+	if f.years[id] >= year {
+		return false, nil
+	}
+	_, err := f.Insert(ctx, task)
+	if err == nil {
+		f.years[id] = year
+	}
+	return err == nil, err
 }
 
 func (f *fakeTaskStore) Insert(_ context.Context, t *domain.Task) (int64, error) {
@@ -237,7 +252,8 @@ func TestEnqueueGradeAdvanceIsResilientPerKid(t *testing.T) {
 		log:   discardSlog(),
 	}
 	err := svc.enqueueGradeAdvance(context.Background())
-	require.NoError(t, err, "单个入队失败不阻断整体")
+	require.ErrorContains(t, err, "insert failed")
+	require.Equal(t, 2, svc.tasks.(*flakyInsertStore).n, "仍尝试其他孩子")
 }
 
 // flakyInsertStore succeeds only on the okAt-th Insert; the rest fail.
@@ -250,6 +266,11 @@ func (f *flakyInsertStore) ClearOlderThan(context.Context, int) (int64, error) {
 	return 0, errors.New("cleanup should not be reached")
 }
 
+func (f *flakyInsertStore) InsertGradeOnce(ctx context.Context, _ int64, _ int, task *domain.Task) (bool, error) {
+	_, err := f.Insert(ctx, task)
+	return err == nil, err
+}
+
 func (f *flakyInsertStore) Insert(_ context.Context, t *domain.Task) (int64, error) {
 	f.n++
 	if f.n == f.okAt {
@@ -258,10 +279,6 @@ func (f *flakyInsertStore) Insert(_ context.Context, t *domain.Task) (int64, err
 	return 0, errors.New("insert failed")
 }
 
-// TestServiceRunDoubleRunIsHarmless: repeating Run on the same day does not error
-// (not deduplicating enqueues is a design choice, with idempotency caught by the
-// consumer-side gate). This test confirms the repeated-execution path does not
-// blow up and result counting stays normal.
 func TestServiceRunDoubleRunIsHarmless(t *testing.T) {
 	svc, repo, tasks, kids := newService(time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC))
 	kids.kids = []*domain.Kid{{ID: 7, Grade: 7, Status: domain.KidStatusActive}}
@@ -269,7 +286,7 @@ func TestServiceRunDoubleRunIsHarmless(t *testing.T) {
 	require.NoError(t, svc.Run(context.Background()))
 	require.Len(t, tasks.inserted, 2, "每次 Run：1 条年级推进 + 1 条 backup")
 	require.NoError(t, svc.Run(context.Background()))
-	require.Len(t, tasks.inserted, 4, "重复 Run 不去重（幂等由消费方保证）")
+	require.Len(t, tasks.inserted, 3, "同学年重试只追加备份")
 
 	require.Equal(t, 2, countStr(repo.incs, metrics.MetricMaintenanceSuccess))
 }

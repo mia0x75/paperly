@@ -34,6 +34,23 @@ VALUES (?, ?, ?, '{}', ?, ?)`,
 	return id
 }
 
+func TestGradeEnqueueSurvivesTaskCleanup(t *testing.T) {
+	r := NewTaskRepoSQLite(openTestDB(t))
+	ctx := t.Context()
+	task := &domain.Task{Kind: domain.TaskKindAdvanceGrade, Status: domain.TaskStatusDone, Detail: `{"enrolled_grade":7}`}
+	for _, year := range []int{2026, 2027} {
+		ok, err := r.InsertGradeOnce(ctx, 7, year, task)
+		require.NoError(t, err)
+		require.True(t, ok)
+		_, err = r.ClearFinished(ctx)
+		require.NoError(t, err)
+		task.Detail = `{"enrolled_grade":8}`
+		ok, err = r.InsertGradeOnce(ctx, 7, year, task)
+		require.NoError(t, err)
+		require.False(t, ok)
+	}
+}
+
 func TestRestartRecoversOnlyRunning(t *testing.T) {
 	ctx := t.Context()
 	db := openTestDB(t)

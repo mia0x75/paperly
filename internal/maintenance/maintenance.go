@@ -11,6 +11,7 @@ package maintenance
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -46,6 +47,7 @@ type TaskStore interface {
 	ClearOlderThan(ctx context.Context, days int) (int64, error)
 	// Insert enqueues one pending task and returns its autoincrement id.
 	Insert(ctx context.Context, t *domain.Task) (int64, error)
+	InsertGradeOnce(ctx context.Context, kidID int64, year int, task *domain.Task) (bool, error)
 }
 
 // KidRoster is the active-student listing interface that maintenance needs (a
@@ -183,10 +185,7 @@ func (s *Service) enqueueBackup(ctx context.Context) error {
 // September 1 each year.
 //
 // Children with grade=12 are enqueued too: when raw_target crosses 12, the
-// consumer sets graduation (status=2). Enqueueing deliberately does not
-// deduplicate—duplicate consumption is caught by the idempotency gate
-// (kids.grade == enrolled_grade), and introducing dedup state here would only
-// add another ledger that can drift.
+// consumer sets graduation (status=2). Enqueue once per child and school year.
 // It returns directly on non-September-1 days: the scheduler runs once daily by
 // cursor, and a miss waits for next year.
 func (s *Service) enqueueGradeAdvance(ctx context.Context) error {
@@ -200,26 +199,26 @@ func (s *Service) enqueueGradeAdvance(ctx context.Context) error {
 	}
 	year := domain.CurrentSchoolYear(now)
 	enqueued := 0
+	var failures error
 	for _, k := range kids {
 		detail := fmt.Sprintf(`{"kid_id":%d,"enrolled_year":%d,"enrolled_grade":%d,"target_grade":%d}`,
 			k.ID, year, k.Grade, k.Grade+1)
-		if _, err := s.tasks.Insert(ctx, &domain.Task{
+		inserted, err := s.tasks.InsertGradeOnce(ctx, k.ID, year, &domain.Task{
 			Kind:     domain.TaskKindAdvanceGrade,
 			Priority: taskEnqueuePriority,
 			Status:   domain.TaskStatusPending,
 			Detail:   detail,
-		}); err != nil {
-			// A single child's enqueue failure does not block the rest; log it and
-			// remediate next round.
-			s.log.Warn("failed to enqueue grade-advance task", "kid_id", k.ID, "err", err)
-			continue
+		})
+		if err != nil {
+			failures = errors.Join(failures, fmt.Errorf("enqueue grade for kid %d: %w", k.ID, err))
+		} else if inserted {
+			enqueued++
 		}
-		enqueued++
 	}
 	if enqueued > 0 {
 		s.log.Info("grade-advance tasks enqueued", "enqueued", enqueued, "school_year", year)
 	}
-	return nil
+	return failures
 }
 
 // collect collects 4 volume gauges.

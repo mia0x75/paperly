@@ -37,12 +37,16 @@ func (f *fakeCursorRepo) Upsert(_ context.Context, c *domain.MaintenanceCursor) 
 
 // countingRunner records the number of Run calls.
 type countingRunner struct {
-	runs int
-	err  error
+	onRun func()
+	runs  int
+	err   error
 }
 
 func (r *countingRunner) Run(context.Context) error {
 	r.runs++
+	if r.onRun != nil {
+		r.onRun()
+	}
 	return r.err
 }
 
@@ -98,6 +102,16 @@ func TestSchedulerRunsWhenOverdue(t *testing.T) {
 	require.Len(t, cursors.upserted, 1)
 }
 
+func TestRetryFailedSeptemberMaintenance(t *testing.T) {
+	now := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
+	last := now.Add(-time.Hour)
+	cur := &domain.MaintenanceCursor{LastRunAt: &last, LastStatus: domain.CursorStatusFailed}
+	runner := &countingRunner{}
+	s := newScheduler(runner, &fakeCursorRepo{cur: cur}, &now)
+	s.runIfDue(t.Context())
+	require.Equal(t, 1, runner.runs)
+}
+
 func TestSchedulerMarksFailedWhenRunFails(t *testing.T) {
 	now := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
 	runner := &countingRunner{err: errRunFailed}
@@ -123,27 +137,14 @@ func TestSchedulerCursorReadErrorStopsRun(t *testing.T) {
 	require.Equal(t, 0, runner.runs)
 }
 
-// TestSchedulerRunLoopStartsImmediately: Run runs once immediately on start
-// (without waiting for the first tick), then rechecks at the interval; with a
-// fixed clock the second recheck is necessarily not due, and it is canceled after
-// finishing.
 func TestSchedulerRunLoopStartsImmediately(t *testing.T) {
 	now := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
 	runner := &countingRunner{}
 	cursors := &fakeCursorRepo{}
 	s := newScheduler(runner, cursors, &now)
-	s.WithInterval(10 * time.Millisecond)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		s.Run(ctx)
-		close(done)
-	}()
-
-	require.Eventually(t, func() bool { return runner.runs >= 1 }, 2*time.Second, 5*time.Millisecond)
-	cancel()
-	<-done
-
-	require.Equal(t, 1, runner.runs, "启动即跑一次 + 固定时钟下当天 due 为 false，总执行 1 次")
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	runner.onRun = cancel
+	s.Run(ctx)
+	require.Equal(t, 1, runner.runs, "启动即跑一次")
 }

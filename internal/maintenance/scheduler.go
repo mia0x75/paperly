@@ -12,8 +12,7 @@ import (
 // CursorTaskDailyMaintenance is the cursor task name of daily maintenance in the
 // cursors table.
 //
-// Scheduling only looks at its last_run_at: no record, or at least overdueAfter
-// since, counts as "should run once".
+// Successful passes use the daily interval; failures retry at the next check.
 const CursorTaskDailyMaintenance = "daily_maintenance"
 
 // dailyMaintenanceInterval is the scheduling recheck interval.
@@ -121,8 +120,7 @@ func (s *Scheduler) runIfDue(ctx context.Context) {
 	}
 }
 
-// due decides whether it should run: no cursor record (first time) or more than
-// overdueAfter since the last run.
+// A failed pass must not consume the day's opportunity to enqueue grade changes.
 func (s *Scheduler) due(ctx context.Context) (bool, error) {
 	cur, err := s.cursors.Get(ctx, CursorTaskDailyMaintenance)
 	if errors.Is(err, domain.ErrNotFound) {
@@ -131,7 +129,7 @@ func (s *Scheduler) due(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if cur.LastRunAt == nil {
+	if cur.LastRunAt == nil || cur.LastStatus == domain.CursorStatusFailed {
 		return true, nil
 	}
 	return s.clock().Sub(*cur.LastRunAt) >= overdueAfter, nil

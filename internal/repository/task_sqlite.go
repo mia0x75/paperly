@@ -143,6 +143,35 @@ func (r *TaskRepoSQLite) ClearFinished(ctx context.Context) (int64, error) {
 	return res.RowsAffected()
 }
 
+// InsertGradeOnce keeps the enqueue cursor even after finished tasks are cleared.
+func (r *TaskRepoSQLite) InsertGradeOnce(ctx context.Context, kidID int64, year int, task *domain.Task) (bool, error) {
+	inserted := false
+	err := r.db.WithinTx(ctx, func(tx domain.Tx) error {
+		bound := r.mustBindTx(tx)
+		res, err := bound.writeExt().ExecContext(ctx, `INSERT INTO cursors(task_name,last_id,last_run_at)
+			VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT(task_name) DO UPDATE SET
+			last_id=excluded.last_id,last_run_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
+			WHERE cursors.last_id < excluded.last_id`, fmt.Sprintf("advance_grade:%d", kidID), year)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil || n == 0 {
+			return err
+		}
+		_, err = bound.writeExt().NamedExecContext(ctx, taskInsertSQL, task)
+		inserted = err == nil
+		return err
+	})
+	if err != nil {
+		return false, err
+	}
+	if inserted && r.notifier != nil {
+		r.notifier.Notify()
+	}
+	return inserted, nil
+}
+
 // Shared by TaskRepoSQLite.Insert and PageRepoSQLite.RebuildPages (same-transaction enqueue).
 const taskInsertSQL = `
 INSERT INTO tasks (kind, priority, status, retry_count, detail)
