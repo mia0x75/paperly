@@ -98,7 +98,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import Button from "./ui/Button.vue";
 import Icon from "./Icon.vue";
 import type { PageOpsPayload, PageSummary } from "../api/types";
@@ -147,6 +147,7 @@ const items = ref<EditItem[]>(
 let newSeq = 0;
 /** Order snapshot at open, for the "changed?" check. */
 const initialKeys = items.value.map((it) => it.key);
+onBeforeUnmount(() => items.value.forEach((it) => it.previewUrl && URL.revokeObjectURL(it.previewUrl)));
 
 const picker = ref<HTMLInputElement | null>(null);
 const notice = ref("");
@@ -198,7 +199,7 @@ const positioned = computed(() => {
 function toggleMark(it: EditItem): void {
   if (it.pageId === null) {
     // New pages are removed directly (revoke the preview blob here, don't wait for unmount).
-    URL.revokeObjectURL(it.previewUrl);
+    if (it.previewUrl) URL.revokeObjectURL(it.previewUrl);
     items.value = items.value.filter((x) => x.key !== it.key);
     notice.value = "";
     return;

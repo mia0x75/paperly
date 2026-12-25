@@ -174,7 +174,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import Button from "../components/ui/Button.vue";
 import { FIELD_BASE } from "../lib/ui";
@@ -224,6 +224,10 @@ interface PickedImage {
   file: File;
   /** Object URL for preview. */
   previewUrl: string;
+}
+
+function releaseImage(image: PickedImage): void {
+  URL.revokeObjectURL(image.previewUrl);
 }
 
 const kidStore = useKidStore();
@@ -392,14 +396,15 @@ function move(index: number, delta: number): void {
 function remove(index: number): void {
   const arr = images.value;
   const [item] = arr.splice(index, 1);
-  if (item !== undefined) URL.revokeObjectURL(item.previewUrl);
+  if (item !== undefined) releaseImage(item);
 }
 
 /** Reclaim all object URLs on page unmount. */
 function revokeAll(): void {
-  for (const img of images.value) URL.revokeObjectURL(img.previewUrl);
+  images.value.forEach(releaseImage);
   images.value = [];
 }
+onBeforeUnmount(revokeAll);
 
 // ── Submit ──────────────────────────────────────────────────
 function parseExistingId(detail: string): number | null {

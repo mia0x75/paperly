@@ -204,6 +204,20 @@ const suite: TestSuite = {
       assertEqual(r.doc.querySelectorAll("img").length, 2, "缩略图数量");
     }],
 
+    ["上传使用原始图片", async () => {
+      const r = await mountCreate();
+      setSelectAt(r.doc, 1, "2");
+      await flush();
+      setSelectAt(r.doc, 3, "3");
+      await flush();
+      dropFiles(r.doc, [makeImageFile("a.png")]);
+      await flush();
+      clickButton(r.doc, "新增");
+      await flush();
+      const upload = r.calls.find(c => c.url.includes("/api/exams/upload"));
+      assertEqual(upload?.form?.file, "a.png", "提交原始图片");
+    }],
+
     ["标题在选择元数据后自动生成", async () => {
       const r = await mountCreate();
       await flush();
