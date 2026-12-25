@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -113,10 +112,7 @@ func (h *ExamHandler) Upload(c *echo.Context) error {
 	return ok(c, dto.NewUploadExamResponse(exam))
 }
 
-// readUploadFile opens one multipart file, runs the cheap oversize guard, and
-// reads it fully into memory, closing the file immediately: holding up to 50
-// open files until the handler returns wastes descriptors, while the staged
-// bytes already live in memory downstream anyway.
+// Check headers now, then reopen each multipart file only for its own conversion.
 //
 // The failure response is written here; the returned error is only a signal
 // (fail writes the response and reports success as nil, so it cannot double
@@ -132,12 +128,10 @@ func readUploadFile(c *echo.Context, fh *multipart.FileHeader) (service.PageFile
 		_ = fail(c, CodeValidation, "image too large", err.Error())
 		return service.PageFile{}, err
 	}
-	blob, err := io.ReadAll(src)
-	if err != nil {
-		_ = fail(c, CodeInvalidBody, "cannot read uploaded file", err.Error())
-		return service.PageFile{}, err
-	}
-	return service.PageFile{Reader: bytes.NewReader(blob), FileName: fh.Filename, FileSize: fh.Size}, nil
+	return service.PageFile{
+		Open:     func() (io.ReadCloser, error) { return fh.Open() },
+		FileName: fh.Filename, FileSize: fh.Size,
+	}, nil
 }
 
 // rejectOversizedImage reads the image header via DecodeConfig (cheap, no full

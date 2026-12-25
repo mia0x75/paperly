@@ -597,6 +597,35 @@ func encodeTestPNG(tag string) []byte {
 	return buf.Bytes()
 }
 
+type countedPage struct {
+	io.Reader
+	closed *int
+}
+
+func (p countedPage) Close() error {
+	*p.closed++
+	return nil
+}
+
+func TestUploadClosesEachPageBeforeOpeningNext(t *testing.T) {
+	svc := newTestExamService(newMockPaperRepo(), t.TempDir())
+	opened, closed := 0, 0
+	page := PageFile{Open: func() (io.ReadCloser, error) {
+		require.Equal(t, opened, closed)
+		opened++
+		return countedPage{bytes.NewReader(samplePNG()), &closed}, nil
+	}}
+	_, _, err := svc.Upload(t.Context(), UploadExamReq{Pages: []PageFile{page, page}})
+	require.NoError(t, err)
+	require.Equal(t, 2, closed)
+	page.Open = func() (io.ReadCloser, error) {
+		return countedPage{bytes.NewReader([]byte("bad")), &closed}, nil
+	}
+	_, err = svc.stagePage(page)
+	require.ErrorIs(t, err, domain.ErrUnsupportedFileType)
+	require.Equal(t, 3, closed)
+}
+
 func TestExamGetPageFile(t *testing.T) {
 	ctx := context.Background()
 	repo := newMockPaperRepo()

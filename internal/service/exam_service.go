@@ -52,6 +52,7 @@ func (s *ExamService) WithTxManager(txm domain.TxManager) *ExamService {
 const MaxUploadPages = 50
 
 type PageFile struct {
+	Open     func() (io.ReadCloser, error)
 	Reader   io.Reader
 	FileName string
 	FileSize int64

@@ -155,6 +155,17 @@ func (s *ExamService) stageOpsWorkspace(files []PageFile) (string, string, []reo
 // stagePage handles new and appended pages: sniff type, limited read,
 // EXIF orientation + scale long edge to 5120, encode to WebP at the configured tier.
 func (s *ExamService) stagePage(f PageFile) ([]byte, error) {
+	if f.Open != nil {
+		src, err := f.Open()
+		if err != nil {
+			return nil, fmt.Errorf("open upload: %w", err)
+		}
+		defer func() { _ = src.Close() }()
+		f.Reader = src
+	}
+	if f.Reader == nil {
+		return nil, domain.ErrInvalidInput
+	}
 	ext, sniffed, err := storage.SniffExtension(f.Reader)
 	if err != nil {
 		return nil, err
