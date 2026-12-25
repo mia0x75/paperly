@@ -16,6 +16,7 @@ import (
 
 // fakeOpsRepo records calls and can inject failures.
 type fakeOpsRepo struct {
+	onVacuum      func()
 	vacuumErr     error
 	verifyResult  string
 	verifyErr     error
@@ -24,6 +25,9 @@ type fakeOpsRepo struct {
 }
 
 func (f *fakeOpsRepo) VacuumInto(_ context.Context, dest string) error {
+	if f.onVacuum != nil {
+		f.onVacuum()
+	}
 	f.vacuumPaths = append(f.vacuumPaths, dest)
 	if f.vacuumErr != nil {
 		return f.vacuumErr
@@ -135,6 +139,15 @@ func newTestService(t *testing.T, now time.Time) (*Service, *fakeOpsRepo, *fakeM
 	svc := NewService(ops, met, dir)
 	svc.nowFn = func() time.Time { return now }
 	return svc, ops, met, dir
+}
+
+func TestBackupLocksAssets(t *testing.T) {
+	svc, ops, _, _ := newTestService(t, fixedNow())
+	ops.onVacuum = func() { require.False(t, svc.AssetLock.TryLock()) }
+	_, _, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	require.True(t, svc.AssetLock.TryLock())
+	svc.AssetLock.Unlock()
 }
 
 func TestBackupCreateHappyPath(t *testing.T) {

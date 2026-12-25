@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 
 	"paperly/internal/domain"
@@ -73,10 +74,12 @@ type Info struct {
 }
 
 type Service struct {
-	opsRepo domain.OpsRepository
-	metrics domain.SystemMetricsRepository
-	dataDir string
-	nowFn   func() time.Time
+	// AssetLock also guards worker file moves during the database and asset snapshot.
+	AssetLock sync.Mutex
+	opsRepo   domain.OpsRepository
+	metrics   domain.SystemMetricsRepository
+	dataDir   string
+	nowFn     func() time.Time
 }
 
 // dataDir is the data root; backups are written under <dataDir>/backup/.
@@ -98,6 +101,8 @@ func (s *Service) backupRoot() string { return filepath.Join(s.dataDir, "backup"
 // artifacts — leaving a bad file in the retention directory would eventually be
 // used as a valid backup.
 func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
+	s.AssetLock.Lock()
+	defer s.AssetLock.Unlock()
 	now := s.nowFn()
 	ts := now.Format(backupTimestampLayout)
 	t := tierFor(now)

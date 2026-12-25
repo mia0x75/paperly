@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"paperly/internal/domain"
@@ -38,6 +39,7 @@ const skipAggregateGapsReason = "domain layer not implemented (levels/gaps/quest
 
 // Deps holds all external dependencies of the Worker, assembled by main.
 type Deps struct {
+	AssetLock sync.Locker
 	// Log is the structured logger; uses slog.Default() when nil.
 	Log *slog.Logger
 	// Clock returns the current time; uses time.Now when nil. Handlers use it for the school year.

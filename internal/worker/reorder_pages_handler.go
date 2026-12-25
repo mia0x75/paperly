@@ -49,6 +49,10 @@ import (
 // else's files" as old ones; better to leave a junk directory than risk a wrong order. A retryable
 // failure keeps task_dir (the stage files are the resume scene).
 func handleReorderPages(ctx context.Context, deps Deps, task *domain.Task) error {
+	if deps.AssetLock != nil {
+		deps.AssetLock.Lock()
+		defer deps.AssetLock.Unlock()
+	}
 	p, err := parseReorderPagesDetail(deps, task.Detail)
 	if err != nil {
 		return err // already wrapped as nonRetryable

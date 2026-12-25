@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"sync"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -253,11 +253,12 @@ func main() {
 	maintenanceScheduler := maintenance.NewScheduler(maintenanceSvc, cursorRepo, logger)
 
 	taskWorker := worker.Deps{
-		Log:     logger,
-		DataDir: dataDir,
-		Tasks:   taskRepo,
-		Wake:    wake.Wake(),
-		Kids:    kidRepo,
+		AssetLock: &backupSvc.AssetLock,
+		Log:       logger,
+		DataDir:   dataDir,
+		Tasks:     taskRepo,
+		Wake:      wake.Wake(),
+		Kids:      kidRepo,
 		Backup: worker.BackupRunnerFunc(func(ctx context.Context) error {
 			_, _, err := backupSvc.Create(ctx)
 			return err
