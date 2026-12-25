@@ -11,7 +11,7 @@ require (
 	github.com/labstack/echo/v5 v5.4.0
 	github.com/stretchr/testify v1.12.1
 	go.uber.org/zap v1.28.0
-	golang.org/x/crypto v0.57.0
+	golang.org/x/crypto v0.62.0
 	modernc.org/sqlite v1.59.0
 )
 
