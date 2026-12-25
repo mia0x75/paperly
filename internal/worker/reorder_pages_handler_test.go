@@ -117,8 +117,25 @@ func TestHandleReorderPagesDeleteAndSwap(t *testing.T) {
 	require.Zero(t, store.calls, "无新页不调 InsertIfAbsent")
 }
 
-// Covers phases 3/5: new pages are placed, then rows are inserted (row and file
-// share the same position).
+func TestReplacementSurvivesInsertRetry(t *testing.T) {
+	deps, dir, store := reorderDeps(t)
+	paths := seedReorderFS(t, dir, 14, "A")
+	makeTaskDir(t, dir, "assets/tmp/retry")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "assets/tmp/retry/new_0.webp"), []byte("NEW"), 0o640))
+	task := writeReorderTask(t, &reorderPagesDetail{
+		ExamID: 14, TaskDir: "assets/tmp/retry", DeletePageIDs: []int64{101},
+		TempFiles: []reorderTempFile{{Path: "assets/tmp/retry/new_0.webp"}},
+		FinalOrder: []string{"new_0"}, PageFiles: map[int64]string{101: "assets/exams/14/page_001.webp"},
+	})
+	store.err = os.ErrPermission
+	require.ErrorIs(t, handleReorderPages(t.Context(), deps, task), store.err)
+	store.err = nil
+	require.NoError(t, handleReorderPages(t.Context(), deps, task))
+	data, err := os.ReadFile(paths[0])
+	require.NoError(t, err)
+	require.Equal(t, "NEW", string(data))
+}
+
 func TestHandleReorderPagesWithNewFile(t *testing.T) {
 	deps, dir, store := reorderDeps(t)
 	paths := seedReorderFS(t, dir, 14, "A")

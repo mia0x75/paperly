@@ -70,10 +70,13 @@ func handleReorderPages(ctx context.Context, deps Deps, task *domain.Task) error
 
 		// Phase 1: delete deleted-page files. Doing this later would make phase 3/4's
 		// "final name already exists" check mistake someone else's content for our own.
-		for _, id := range d.DeletePageIDs {
-			rel := d.PageFiles[id]
-			if err := os.Remove(filepath.Join(deps.DataDir, filepath.FromSlash(rel))); err != nil && !os.IsNotExist(err) {
-				return fmt.Errorf("delete page file %s: %w", rel, err)
+		// After staging, an old path may already hold its replacement.
+		if !markerPresent {
+			for _, id := range d.DeletePageIDs {
+				rel := d.PageFiles[id]
+				if err := os.Remove(filepath.Join(deps.DataDir, filepath.FromSlash(rel))); err != nil && !os.IsNotExist(err) {
+					return fmt.Errorf("delete page file %s: %w", rel, err)
+				}
 			}
 		}
 
