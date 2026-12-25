@@ -16,6 +16,23 @@ import { flush, mountPage, type MountResult } from "./mount";
 import { h } from "vue";
 import Layout from "../src/layouts/Layout.vue";
 import MessageBell from "../src/components/MessageBell.vue";
+import MessageListPage from "../src/pages/MessageListPage.vue";
+
+const Inbox = { render: () => h("div", [h(MessageListPage), h(MessageBell)]) };
+
+async function mountInbox() {
+  const r = await mountPage(Inbox, {
+    path: "/messages",
+    responses: {
+      "POST /api/messages/read-all": { updated: 2 },
+      "POST /api/messages/12/read": null,
+      "limit=6": messages(),
+      ...responses(),
+    },
+  });
+  await openBell(r);
+  return r;
+}
 
 const NEWEST = "2026-10-02T10:00:00Z";
 
@@ -31,7 +48,7 @@ const ChildBell = { render: () => h(MessageBell, { allTo: "/kid/messages" }) };
 function messages() {
   return {
     items: [
-      { id: 12, kind: 6, title: "备份完成", is_read: false, created_at: NEWEST },
+      { id: 12, kind: 6, title: "备份完成", link: "", is_read: false, created_at: NEWEST },
       { id: 11, kind: 5, title: "有 3 道错题待复习", is_read: false, created_at: "2026-10-01T09:00:00Z" },
       { id: 10, kind: 7, title: "备份失败", is_read: true, created_at: "2026-09-30T09:00:00Z" },
     ],
@@ -49,7 +66,7 @@ function responses(over: Record<string, unknown> = {}): Record<string, unknown> 
 }
 
 async function openBell(r: MountResult): Promise<void> {
-  const trigger = r.doc.body.querySelector('button[title$="通知"]');
+  const trigger = r.doc.body.querySelector('button[aria-expanded][title$="通知"]');
   assert(trigger !== null, "应能找到铃铛触发器");
   trigger?.dispatchEvent(new r.doc.defaultView!.Event("click", { bubbles: true }));
   await flush();
@@ -66,6 +83,32 @@ function clickText(r: MountResult, text: string): void {
 const suite: TestSuite = {
   name: "MessageBell（通知铃铛）",
   cases: [
+    ["消息页单条和全部已读同步到铃铛缓存与角标", async () => {
+      const r = await mountInbox();
+      const unread = () => r.doc.body.querySelectorAll('[role="menuitem"] .bg-destructive').length;
+      assertEqual(unread(), 2, "铃铛初始有两条未读");
+      clickText(r, "备份完成");
+      await flush();
+      assertEqual(unread(), 1, "仅对应通知应转灰");
+      assert(r.doc.body.querySelector('button[title="1 条未读通知"]') !== null, "角标应减一");
+      clickText(r, "全部已读");
+      await flush();
+      assertEqual(unread(), 0, "全部通知应转灰");
+      assertEqual(r.doc.body.querySelector('[data-testid="unread-badge"]'), null, "角标应消失");
+    }],
+
+    ["铃铛单条和全部已读同步到消息页", async () => {
+      const r = await mountInbox();
+      const unread = () => r.doc.body.querySelectorAll('[aria-label="未读"]').length;
+      assertEqual(unread(), 2, "消息页初始有两条未读");
+      r.doc.body.querySelector('[role="menuitem"]')!.dispatchEvent(new r.doc.defaultView!.Event("click", { bubbles: true }));
+      await flush();
+      assertEqual(unread(), 1, "页面应只剩一条未读");
+      r.doc.body.querySelector('[role="menu"] button')!.dispatchEvent(new r.doc.defaultView!.Event("click", { bubbles: true }));
+      await flush();
+      assertEqual(unread(), 0, "页面应全部已读");
+    }],
+
     ["挂载只拉未读数，不拉通知列表", async () => {
       const r = await mountPage(MessageBell, { router: false, responses: responses() });
       assertEqual(r.requests.length, 1, `应只有一个请求，实际：${r.requests.join(", ")}`);

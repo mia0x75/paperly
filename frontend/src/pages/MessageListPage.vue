@@ -121,6 +121,7 @@ import ErrorState from "../components/ErrorState.vue";
 import LegendChip from "../components/LegendChip.vue";
 import Table, { type TableColumn } from "../components/Table.vue";
 import { messageApi } from "../api/message";
+import { useMessageReadSync } from "../stores/message";
 import { formatRelative, kindLabel } from "../lib/message";
 import type { MessageListResponse } from "../api/types";
 
@@ -151,6 +152,7 @@ const deleting = ref(false);
 const markingAll = ref(false);
 
 const items = computed(() => data.value?.items ?? []);
+const reads = useMessageReadSync(items);
 /** Display-only page number (not a query param). */
 const pageNo = computed(() => cursorStack.value.length);
 const hasUnread = computed(() => items.value.some((m) => !m.is_read));
@@ -182,7 +184,10 @@ async function load(): Promise<void> {
       limit: PAGE_SIZE,
       ...(cursor > 0 ? { cursor } : {}),
     };
-    data.value = await messageApi.list(params);
+    const before = reads.latest;
+    const result = await messageApi.list(params);
+    if (before !== reads.latest) return await load();
+    data.value = result;
     hasMore.value = data.value.has_more;
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -217,7 +222,7 @@ async function onTitleClick(row: Record<string, unknown>): Promise<void> {
   if (m === undefined || m.is_read) return;
   m.is_read = true;
   try {
-    await messageApi.markRead(id);
+    await reads.markRead(id);
   } catch {
     // A failed mark self-corrects on the next reload.
     void load();
@@ -228,9 +233,7 @@ async function onTitleClick(row: Record<string, unknown>): Promise<void> {
 async function onMarkAllRead(): Promise<void> {
   markingAll.value = true;
   try {
-    await messageApi.markAllRead();
-    for (const m of items.value) m.is_read = true;
-    await load();
+    await reads.markRead(null);
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {

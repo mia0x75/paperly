@@ -100,6 +100,7 @@ import DropdownMenu from "./ui/DropdownMenu.vue";
 import Button from "./ui/Button.vue";
 import Icon from "./Icon.vue";
 import { messageApi } from "../api/message";
+import { useMessageReadSync } from "../stores/message";
 import type { MessageSummary } from "../api/types";
 import { formatRelative, kindLabel } from "../lib/message";
 
@@ -134,6 +135,7 @@ const router = inject(routerKey, null);
 
 const items = ref<MessageSummary[]>([]);
 const unreadCount = ref(0);
+const reads = useMessageReadSync(items, unreadCount);
 const hasMore = ref(false);
 const loading = ref(false);
 const markingAll = ref(false);
@@ -144,7 +146,9 @@ async function load(): Promise<void> {
   loading.value = true;
   error.value = "";
   try {
+    const before = reads.latest;
     const res = await messageApi.list({ limit: BELL_LIMIT });
+    if (before !== reads.latest) return await load();
     items.value = res.items;
     hasMore.value = res.has_more;
     loaded = true;
@@ -158,7 +162,9 @@ async function load(): Promise<void> {
 /** Badge refresh stays silent on failure: it's decorative, never an error bar. */
 async function refreshCount(): Promise<void> {
   try {
-    unreadCount.value = await messageApi.unreadCount();
+    const before = reads.latest;
+    const count = await messageApi.unreadCount();
+    if (before === reads.latest) unreadCount.value = count;
   } catch {
     // Keep the last value.
   }
@@ -178,11 +184,10 @@ async function onOpenMessage(m: MessageSummary): Promise<void> {
   if (m.is_read) return;
   // Optimistic: the dot turns gray immediately, the request only confirms it.
   m.is_read = true;
-  unreadCount.value = Math.max(0, unreadCount.value - 1);
   try {
-    await messageApi.markRead(m.id);
+    await reads.markRead(m.id);
   } catch {
-    // A failed mark self-corrects on the next refreshCount.
+    void load();
     void refreshCount();
   }
 }
@@ -195,9 +200,7 @@ function goToAll(): void {
 async function onMarkAllRead(): Promise<void> {
   markingAll.value = true;
   try {
-    await messageApi.markAllRead();
-    unreadCount.value = 0;
-    for (const m of items.value) m.is_read = true;
+    await reads.markRead(null);
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
