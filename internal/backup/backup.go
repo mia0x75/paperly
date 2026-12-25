@@ -270,6 +270,26 @@ func listBackupFiles(dir string) ([]string, error) {
 		n := e.Name()
 		if len(n) > len(backupFilePrefix)+3 &&
 			n[:len(backupFilePrefix)] == backupFilePrefix && n[len(n)-3:] == ".db" {
+			ts := n[len(backupFilePrefix) : len(n)-3]
+			if _, err := time.Parse(backupTimestampLayout, ts); err != nil {
+				continue
+			}
+			blob, err := os.ReadFile(filepath.Join(dir, backupFilePrefix+ts+".manifest.json"))
+			var m Manifest
+			if err != nil || json.Unmarshal(blob, &m) != nil || m.Timestamp != ts || m.DBFile != n ||
+				m.Tier != filepath.Base(dir) || m.DBIntegrity != "ok" || m.AssetsBytes < 0 {
+				continue
+			}
+			st, err := e.Info()
+			if err != nil || !st.Mode().IsRegular() || st.Size() != m.DBBytes || m.DBBytes <= 0 {
+				continue
+			}
+			if m.AssetsBytes > 0 {
+				assets, err := os.Lstat(filepath.Join(dir, copiedDirName("assets", ts)))
+				if err != nil || !assets.IsDir() {
+					continue
+				}
+			}
 			names = append(names, n)
 		}
 	}

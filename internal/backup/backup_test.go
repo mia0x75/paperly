@@ -216,6 +216,27 @@ func TestBackupCreateVerifyErrDeletesFile(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(dir, "backup", "daily", "paperly_20260910_030000.db"))
 }
 
+func TestIncompleteBackupExcluded(t *testing.T) {
+	svc, _, _, dir := newTestService(t, fixedNow())
+	d := filepath.Join(dir, "backup", "weekly")
+	require.NoError(t, os.MkdirAll(d, 0o750))
+	name := "paperly_20260928_030000.db"
+	require.NoError(t, os.WriteFile(filepath.Join(d, name), []byte("x"), 0o600))
+	items, err := svc.List()
+	require.NoError(t, err)
+	require.Empty(t, items)
+	_, err = svc.StreamExport(t.Context(), name)
+	require.ErrorIs(t, err, ErrBackupNotFound)
+}
+
+func seedSnapshot(t *testing.T, dir, ts string) {
+	t.Helper()
+	name := backupFilePrefix + ts + ".db"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600))
+	m := Manifest{Timestamp: ts, Tier: filepath.Base(dir), DBFile: name, DBBytes: 1, DBIntegrity: "ok", CreatedAt: fixedNow().Format(time.RFC3339)}
+	require.NoError(t, new(Service).writeManifest(dir, ts, &m))
+}
+
 func TestBackupRetentionKeepsTierLimits(t *testing.T) {
 	// 2026-09-10 is Thursday -> daily tier
 	now := time.Date(2026, 9, 10, 3, 0, 0, 0, time.UTC)
@@ -226,8 +247,7 @@ func TestBackupRetentionKeepsTierLimits(t *testing.T) {
 	require.NoError(t, os.MkdirAll(dailyDir, 0o750))
 	for i := 1; i <= 10; i++ {
 		ts := now.AddDate(0, 0, -i).Format(backupTimestampLayout)
-		require.NoError(t, os.WriteFile(filepath.Join(dailyDir, "paperly_"+ts+".db"), []byte("x"), 0o600))
-		require.NoError(t, os.WriteFile(filepath.Join(dailyDir, "paperly_"+ts+".manifest.json"), []byte("{}"), 0o600))
+		seedSnapshot(t, dailyDir, ts)
 	}
 
 	// The 11th backup triggers the retention policy
@@ -262,7 +282,7 @@ func TestBackupRetentionTiersIndependent(t *testing.T) {
 		require.NoError(t, os.MkdirAll(d, 0o750))
 		for i := 1; i <= n; i++ {
 			ts := now.AddDate(0, 0, -i).Format(backupTimestampLayout)
-			require.NoError(t, os.WriteFile(filepath.Join(d, "paperly_"+ts+".db"), []byte("x"), 0o600))
+			seedSnapshot(t, d, ts)
 		}
 	}
 
@@ -289,8 +309,8 @@ func TestBackupListCrossTierSortedByTime(t *testing.T) {
 	require.NoError(t, os.MkdirAll(weeklyDir, 0o750))
 	newer := now.Format(backupTimestampLayout)
 	older := now.AddDate(0, 0, -3).Format(backupTimestampLayout)
-	require.NoError(t, os.WriteFile(filepath.Join(dailyDir, "paperly_"+newer+".db"), []byte("x"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(weeklyDir, "paperly_"+older+".db"), []byte("x"), 0o600))
+	seedSnapshot(t, dailyDir, newer)
+	seedSnapshot(t, weeklyDir, older)
 
 	items, err := svc.List()
 	require.NoError(t, err)
