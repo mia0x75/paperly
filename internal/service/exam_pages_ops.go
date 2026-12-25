@@ -72,7 +72,7 @@ func (s *ExamService) PagesOps(ctx context.Context, req PagesOpsReq) (int64, err
 	if err != nil {
 		return 0, fmt.Errorf("list exam pages: %w", err)
 	}
-	plan, err := planPagesOps(req, pages, s.dataDir)
+	plan, err := planPagesOps(req, pages)
 	if err != nil {
 		return 0, err
 	}
@@ -85,7 +85,7 @@ func (s *ExamService) PagesOps(ctx context.Context, req PagesOpsReq) (int64, err
 		return 0, err
 	}
 
-	detail, err := buildReorderPagesDetail(s.dataDir, req.ExamID, pages, plan.deletes, req.FinalOrder, taskRel, tempFiles)
+	detail, err := buildReorderPagesDetail(req.ExamID, pages, plan.deletes, req.FinalOrder, taskRel, tempFiles)
 	if err != nil {
 		if tempAbs != "" {
 			_ = os.RemoveAll(tempAbs)
@@ -183,7 +183,7 @@ func (s *ExamService) stageOpsPage(f PageFile) ([]byte, error) {
 // memory, no side effects). It passes when final_order is a non-duplicating
 // permutation of exactly "non-deleted existing pages ∪ new_0..new_{n-1}", with at
 // least 1 and at most maxPagesAfterOps pages.
-func planPagesOps(req PagesOpsReq, pages []*domain.Page, dataDir string) (*pagesOpsPlan, error) {
+func planPagesOps(req PagesOpsReq, pages []*domain.Page) (*pagesOpsPlan, error) {
 	invalid := func(format string, args ...any) error {
 		return fmt.Errorf("%w: %s", domain.ErrInvalidInput, fmt.Sprintf(format, args...))
 	}
@@ -246,7 +246,7 @@ func planPagesOps(req PagesOpsReq, pages []*domain.Page, dataDir string) (*pages
 		reorders = append(reorders, domain.PageReorder{
 			ID:          id,
 			NewIndex:    idx,
-			NewFilePath: storage.PagePath(dataDir, req.ExamID, idx, pageExt(p.FilePath)),
+			NewFilePath: storage.PageRel(req.ExamID, idx, pageExt(p.FilePath)),
 		})
 	}
 
@@ -294,22 +294,31 @@ type reorderPagesDetail struct {
 	DeletePageIDs []int64 `json:"delete_page_ids"`
 }
 
+// Legacy absolute paths contribute only their canonical exam/page suffix.
+func pageRelativePath(p *domain.Page) (string, error) {
+	path := strings.ReplaceAll(p.FilePath, `\`, "/")
+	rel := storage.PageRel(p.ExamID, p.PageIndex, pageExt(path))
+	if path != rel && !strings.HasSuffix(path, "/"+rel) {
+		return "", fmt.Errorf("%w: unexpected page %d path", domain.ErrInvalidInput, p.ID)
+	}
+	return rel, nil
+}
+
 // buildReorderPagesDetail assembles the self-contained payload for the Worker: page
 // file relative paths all come from the current DB (pre-rename), and out-of-bounds
 // paths are rejected here before enqueue, avoiding guaranteed task failures.
 func buildReorderPagesDetail(
-	dataDir string, examID int64, pages []*domain.Page,
+	examID int64, pages []*domain.Page,
 	deletes []int64, finalOrder []string,
 	taskRel string, tempFiles []reorderTempFile,
 ) (*reorderPagesDetail, error) {
 	examPrefix := fmt.Sprintf("assets/exams/%d/", examID)
 	pageFiles := make(map[int64]string, len(pages))
 	for _, p := range pages {
-		rel, err := filepath.Rel(dataDir, p.FilePath)
+		rel, err := pageRelativePath(p)
 		if err != nil {
 			return nil, fmt.Errorf("resolve page %d path: %w", p.ID, err)
 		}
-		rel = filepath.ToSlash(rel)
 		if !strings.HasPrefix(rel, examPrefix) {
 			return nil, fmt.Errorf("%w: page %d file path not under %s: %s", domain.ErrInvalidInput, p.ID, examPrefix, rel)
 		}

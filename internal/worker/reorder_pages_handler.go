@@ -164,7 +164,7 @@ func handleReorderPages(ctx context.Context, deps Deps, task *domain.Task) error
 			newPages = append(newPages, &domain.Page{
 				ExamID:    d.ExamID,
 				PageIndex: nf.newIndex,
-				FilePath:  nf.absFinal,
+				FilePath:  storage.PageRel(d.ExamID, nf.newIndex, "webp"),
 				SHA256:    d.TempFiles[i].SHA256,
 			})
 		}

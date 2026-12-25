@@ -49,6 +49,10 @@ func PageDir(dataDir string, examID int64) string {
 	return filepath.Join(dataDir, "assets", "exams", strconv.FormatInt(examID, 10))
 }
 
+func PageRel(examID int64, index int, ext string) string {
+	return filepath.ToSlash(PagePath("", examID, index, ext))
+}
+
 func PagePath(dataDir string, examID int64, index int, ext string) string {
 	return filepath.Join(PageDir(dataDir, examID), fmt.Sprintf("page_%03d.%s", index, ext))
 }

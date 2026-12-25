@@ -164,7 +164,7 @@ func TestHandleReorderPagesWithNewFile(t *testing.T) {
 	p := store.inserted[0]
 	require.EqualValues(t, 14, p.ExamID)
 	require.Equal(t, 2, p.PageIndex)
-	require.Equal(t, newPath, p.FilePath, "行的 file_path 必须是磁盘真实终名")
+	require.Equal(t, "assets/exams/14/page_002.webp", p.FilePath)
 	require.Equal(t, "sha-new", p.SHA256)
 	require.NoDirExists(t, tempDir)
 }
@@ -200,7 +200,7 @@ func TestHandleReorderPagesRerunIdempotent(t *testing.T) {
 	require.Len(t, store.inserted, 1, "ON CONFLICT 语义：第二次不重复插行")
 	require.Equal(t, 2, store.calls)
 	require.Equal(t, 1, store.inserted[0].PageIndex)
-	require.Equal(t, paths[0], store.inserted[0].FilePath)
+	require.Equal(t, "assets/exams/14/page_001.webp", store.inserted[0].FilePath)
 }
 
 // An untrusted payload is always nonRetryable, and out-of-bounds paths must not

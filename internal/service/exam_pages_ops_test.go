@@ -92,7 +92,7 @@ func TestPagesOpsReorderOnly(t *testing.T) {
 		[]int64{got[0].ID, got[1].ID, got[2].ID})
 	for i, p := range got {
 		require.Equal(t, i+1, p.PageIndex)
-		require.Equal(t, storage.PagePath(dir, exam.ID, i+1, "webp"), p.FilePath,
+		require.Equal(t, filepath.ToSlash(storage.PagePath("", exam.ID, i+1, "webp")), p.FilePath,
 			"file_path 应同步到终名")
 	}
 
@@ -171,7 +171,7 @@ func TestPagesOpsWithNewFile(t *testing.T) {
 	require.Len(t, got, 2)
 	require.Equal(t, 1, got[0].PageIndex)
 	require.Equal(t, 3, got[1].PageIndex, "新页占走 2 号位")
-	require.Equal(t, storage.PagePath(dir, exam.ID, 3, "webp"), got[1].FilePath)
+	require.Equal(t, filepath.ToSlash(storage.PagePath("", exam.ID, 3, "webp")), got[1].FilePath)
 
 	// The new-page row is not inserted yet (the Worker inserts it after moving the files, to avoid a 404).
 	for _, p := range got {
@@ -263,7 +263,7 @@ func TestPagesOpsValidationErrors(t *testing.T) {
 				FilePath: filepath.Join(dir, "p.webp")}
 		}
 		req := PagesOpsReq{ExamID: exam.ID, FinalOrder: make([]string, 51)}
-		_, err := planPagesOps(req, big, dir)
+		_, err := planPagesOps(req, big)
 		require.ErrorIs(t, err, domain.ErrInvalidInput)
 	})
 }

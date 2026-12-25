@@ -194,7 +194,7 @@ func (s *ExamService) Upload(ctx context.Context, req UploadExamReq) (*domain.Ex
 			page := &domain.Page{
 				ExamID:    id,
 				PageIndex: i + 1,
-				FilePath:  storage.PagePath(s.dataDir, id, i+1, st.ext),
+				FilePath:  storage.PageRel(id, i+1, st.ext),
 				SHA256:    st.sha256,
 			}
 			if _, err := pageRepo.Insert(ctx, page); err != nil {
@@ -269,17 +269,11 @@ func (s *ExamService) GetPageFile(ctx context.Context, pageID int64) (*PageFileR
 		return nil, err
 	}
 
-	absData, err := filepath.Abs(s.dataDir)
+	rel, err := pageRelativePath(page)
 	if err != nil {
-		return nil, fmt.Errorf("resolve data dir: %w", err)
+		return nil, err
 	}
-	absFile, err := filepath.Abs(page.FilePath)
-	if err != nil {
-		return nil, fmt.Errorf("resolve page path: %w", err)
-	}
-	if !strings.HasPrefix(absFile, absData+string(filepath.Separator)) {
-		return nil, fmt.Errorf("%w: page path outside data dir", domain.ErrInvalidInput)
-	}
+	absFile := filepath.Join(s.dataDir, filepath.FromSlash(rel))
 
 	data, err := os.ReadFile(absFile)
 	if err != nil {

@@ -614,6 +614,7 @@ func TestExamGetPageFile(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pages, 1)
 
+	require.Equal(t, "assets/exams/1/page_001.webp", pages[0].FilePath)
 	res, err := svc.GetPageFile(ctx, pages[0].ID)
 	require.NoError(t, err)
 	require.Equal(t, "image/webp", res.ContentType)
@@ -622,6 +623,13 @@ func TestExamGetPageFile(t *testing.T) {
 	require.Equal(t, "RIFF", string(res.Data[0:4]))
 	require.Equal(t, "WEBP", string(res.Data[8:12]))
 	require.NotEqual(t, img, res.Data, "上传的 PNG 必须已被转码为 WebP")
+	legacy := *pages[0]
+	legacy.FilePath = storage.PagePath(t.TempDir(), id, 1, "webp")
+	pid, err := pageRepo.Insert(ctx, &legacy)
+	require.NoError(t, err)
+	moved, err := svc.GetPageFile(ctx, pid)
+	require.NoError(t, err)
+	require.Equal(t, res.Data, moved.Data)
 
 	_, err = svc.GetPageFile(ctx, 99999)
 	require.ErrorIs(t, err, domain.ErrNotFound)
