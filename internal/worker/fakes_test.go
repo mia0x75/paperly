@@ -28,6 +28,7 @@ type failCall struct {
 
 // In-memory TaskStore: Claim pops the queue in order; Finish/Skip/Fail are recorded.
 type fakeTaskStore struct {
+	onIdle   func()
 	queue    []*domain.Task
 	claimed  []int64
 	finished []int64
@@ -37,6 +38,9 @@ type fakeTaskStore struct {
 
 func (f *fakeTaskStore) Claim(_ context.Context) (*domain.Task, error) {
 	if len(f.queue) == 0 {
+		if f.onIdle != nil {
+			f.onIdle()
+		}
 		return nil, domain.ErrNotFound
 	}
 	t := f.queue[0]

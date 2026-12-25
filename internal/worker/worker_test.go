@@ -29,28 +29,31 @@ func TestRunDrainsQueueAndTerminates(t *testing.T) {
 	deps.Notify = notifier
 	deps.PollInterval = 5 * time.Millisecond
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		Run(ctx, deps)
-		close(done)
-	}()
-
-	require.Eventually(t, func() bool {
-		return len(store.finished) == 1 && len(store.skipped) == 2
-	}, 2*time.Second, 5*time.Millisecond, "三条任务应分别完成/跳过")
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	store.onIdle = cancel
+	Run(ctx, deps)
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
 
 	require.Equal(t, []int64{1}, store.finished, "backup 执行成功置 done")
 	require.Equal(t, skipAggregateGapsReason, store.skipped[2], "gaps 占位跳过")
 	require.Equal(t, skipUnknownReason, store.skipped[3], "未知 kind 跳过")
 	require.Equal(t, 1, backup.calls, "backup handler 恰好跑一次")
+}
 
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("Run 未在 cancel 后退出")
-	}
+func TestShutdownFinishesClaimedTask(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	store := &fakeTaskStore{queue: []*domain.Task{{ID: 1, Kind: domain.TaskKindBackup}, {ID: 2, Kind: domain.TaskKindBackup}}}
+	deps := testDeps()
+	deps.Tasks, deps.Notify = store, &fakeNotifier{}
+	deps.Backup = BackupRunnerFunc(func(active context.Context) error {
+		cancel()
+		return active.Err()
+	})
+	Run(ctx, deps)
+	require.Equal(t, []int64{1}, store.finished)
+	require.Equal(t, []int64{1}, store.claimed)
 }
 
 // Backup failure → Fail(retryable=true); path out-of-bounds (non-retryable
@@ -66,11 +69,11 @@ func TestRunFailsTaskWithRetryableFlag(t *testing.T) {
 	deps.Backup = backup
 	deps.Notify = &fakeNotifier{}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	go Run(ctx, deps)
-
-	require.Eventually(t, func() bool { return len(store.failed) == 2 }, 2*time.Second, 5*time.Millisecond)
+	store.onIdle = cancel
+	Run(ctx, deps)
+	require.Len(t, store.failed, 2)
 	require.Equal(t, failCall{lastError: "disk full", retryable: true}, store.failed[5], "备份运行时错误可重试")
 	require.Equal(t, failCall{lastError: "cleanup directory out of bounds (must be under assets/exams/): ../../etc/passwd", retryable: false}, store.failed[6], "路径越界不可重试")
 }

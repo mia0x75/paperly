@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"path/filepath"
 	"syscall"
 	"time"
@@ -362,8 +363,7 @@ func main() {
 
 	// Resident background execution: exits when runCtx is cancelled (Ctrl-C / SIGTERM); a task
 	// currently executing is not interrupted.
-	go maintenanceScheduler.Run(runCtx)
-	go worker.Run(runCtx, taskWorker)
+	var jobs sync.WaitGroup
 
 	logger.Info("server started",
 		"addr", addr,
@@ -371,12 +371,23 @@ func main() {
 		"build_time", buildTime,
 	)
 
-	if err := (echo.StartConfig{
+	err = (echo.StartConfig{
 		Address:         addr,
 		HideBanner:      true,
 		HidePort:        true,
 		GracefulTimeout: 10 * time.Second,
-	}).Start(runCtx, e); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		BeforeServeFunc: func(*http.Server) error {
+			if err := taskRepo.RecoverInterrupted(runCtx); err != nil {
+				return fmt.Errorf("recover interrupted tasks: %w", err)
+			}
+			jobs.Go(func() { maintenanceScheduler.Run(runCtx) })
+			jobs.Go(func() { worker.Run(runCtx, taskWorker) })
+			return nil
+		},
+	}).Start(runCtx, e)
+	stop()
+	jobs.Wait()
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		logger.Error("server error", "error", err)
 		os.Exit(1)
 	}

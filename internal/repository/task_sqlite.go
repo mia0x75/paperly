@@ -26,6 +26,13 @@ type TaskRepoSQLite struct {
 
 var _ domain.TaskRepository = (*TaskRepoSQLite)(nil)
 
+// RecoverInterrupted runs once after the single server has bound its listener.
+func (r *TaskRepoSQLite) RecoverInterrupted(ctx context.Context) error {
+	_, err := r.writeExt().ExecContext(ctx, `UPDATE tasks SET status = ?, started_at = NULL WHERE status = ?`,
+		domain.TaskStatusPending, domain.TaskStatusRunning)
+	return err
+}
+
 func NewTaskRepoSQLite(db *DB) *TaskRepoSQLite {
 	return &TaskRepoSQLite{baseRepo: baseRepo{db: db}}
 }

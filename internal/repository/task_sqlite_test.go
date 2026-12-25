@@ -34,6 +34,25 @@ VALUES (?, ?, ?, '{}', ?, ?)`,
 	return id
 }
 
+func TestRestartRecoversOnlyRunning(t *testing.T) {
+	ctx := t.Context()
+	db := openTestDB(t)
+	id := insertTask(t, db, domain.TaskKindBackup, domain.TaskStatusRunning, "{}")
+	insertTask(t, db, domain.TaskKindBackup, domain.TaskStatusDone, "{}")
+	path := db.Path()
+	require.NoError(t, db.Close())
+	reopened, err := Open(ctx, path)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, reopened.Close()) }()
+	repo := NewTaskRepoSQLite(reopened)
+	require.NoError(t, repo.RecoverInterrupted(ctx))
+	task, err := repo.Claim(ctx)
+	require.NoError(t, err)
+	require.Equal(t, id, task.ID)
+	_, err = repo.Claim(ctx)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+}
+
 func TestTaskRepoInsertRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)

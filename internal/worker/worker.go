@@ -166,7 +166,7 @@ func Run(ctx context.Context, deps Deps) {
 	}
 
 	log.Info("background task consumer goroutine started; serial execution, one task at a time", "poll_interval", interval.String())
-	for {
+	for ctx.Err() == nil {
 		task, err := deps.Tasks.Claim(ctx)
 		if errors.Is(err, domain.ErrNotFound) {
 			// Queue empty: wait for a wake signal or the fallback interval.
@@ -189,7 +189,8 @@ func Run(ctx context.Context, deps Deps) {
 				return skip(skipUnknownReason)
 			}
 		}
-		runUnit(ctx, deps, task, handler)
+		// Shutdown stops new claims; finish the current task and persist its result.
+		runUnit(context.WithoutCancel(ctx), deps, task, handler)
 	}
 }
 
