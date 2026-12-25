@@ -226,6 +226,7 @@ async function load(): Promise<void> {
 }
 
 async function save(): Promise<void> {
+  if (!kid.value) return;
   error.value = "";
   saved.value = false;
   const name = form.name.trim();
@@ -239,9 +240,10 @@ async function save(): Promise<void> {
   }
   saving.value = true;
   try {
-    // Full-row overwrite: all three fields, gender undefined = not filled in.
+    // Full-row PUT must preserve the track, which this form does not edit.
     await kidApi.update(id, {
       name,
+      track: kid.value.track,
       grade: form.grade,
       gender: form.gender < 0 ? undefined : form.gender,
     });

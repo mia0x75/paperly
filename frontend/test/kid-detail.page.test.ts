@@ -93,12 +93,13 @@ const suite: TestSuite = {
     }],
 
     ["保存回传完整载荷（防止整表 PUT 清空未传字段）", async () => {
-      const r = await mountDetail();
+      const r = await mountDetail({ get: { ...STUDENT, grade: 10, track: 2 } });
       clickButton(r.doc, "保存");
       await flush();
       const body = jsonBody(r, "PUT", "/api/kids/7");
       assertEqual(body.name, "小明", "name");
-      assertEqual(body.grade, 9, "grade 必须是 INTEGER 9");
+      assertEqual(body.grade, 10, "grade 必须是 INTEGER 10");
+      assertEqual(body.track, 2, "保存基本资料应保留理科分科");
       assertEqual(typeof body.grade, "number", "grade 类型");
       assertEqual(body.gender, 1, "gender");
       // fields the backend doesn't know must not be submitted
