@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -123,28 +122,9 @@ func (s *ExamService) Upload(ctx context.Context, req UploadExamReq) (*domain.Ex
 	}
 	staged := make([]stagedPage, 0, len(req.Pages))
 	for i, pg := range req.Pages {
-		ext, sniffed, err := storage.SniffExtension(pg.Reader)
+		webpBytes, err := s.stagePage(pg)
 		if err != nil {
 			return nil, 0, fmt.Errorf("page %d: %w", i+1, err)
-		}
-		if ext == "" {
-			return nil, 0, fmt.Errorf("page %d: %w", i+1, domain.ErrUnsupportedFileType)
-		}
-		if ext == "pdf" {
-			return nil, 0, domain.ErrPDFNotSupported
-		}
-		blob, err := io.ReadAll(io.LimitReader(sniffed, storage.MaxUploadBytes+1))
-		if err != nil {
-			return nil, 0, fmt.Errorf("read page %d: %w", i+1, err)
-		}
-		if len(blob) > storage.MaxUploadBytes {
-			return nil, 0, fmt.Errorf("%w: page exceeds size limit", domain.ErrFileTooLarge)
-		}
-		// WebP conversion: EXIF orientation → scale long edge to 5120 → encode at the
-		// configured tier.
-		webpBytes, err := storage.ImageToWebP(bytes.NewReader(blob), storage.WebPMaxEdge, s.image.Preset())
-		if err != nil {
-			return nil, 0, fmt.Errorf("page %d: %w", i+1, domain.ErrInvalidInput)
 		}
 		staged = append(staged, stagedPage{blob: webpBytes, ext: "webp", sha256: sha256Hex(webpBytes)})
 	}

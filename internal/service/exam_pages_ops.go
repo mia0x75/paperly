@@ -139,7 +139,7 @@ func (s *ExamService) stageOpsWorkspace(files []PageFile) (string, string, []reo
 
 	tempFiles := make([]reorderTempFile, 0, len(files))
 	for i, f := range files {
-		blob, err := s.stageOpsPage(f)
+		blob, err := s.stagePage(f)
 		if err != nil {
 			return fail(fmt.Errorf("new page %d: %w", i+1, err))
 		}
@@ -152,9 +152,9 @@ func (s *ExamService) stageOpsWorkspace(files []PageFile) (string, string, []reo
 	return taskRel, tempAbs, tempFiles, nil
 }
 
-// stageOpsPage runs the same image pipeline as Upload: sniff type, limited read,
+// stagePage handles new and appended pages: sniff type, limited read,
 // EXIF orientation + scale long edge to 5120, encode to WebP at the configured tier.
-func (s *ExamService) stageOpsPage(f PageFile) ([]byte, error) {
+func (s *ExamService) stagePage(f PageFile) ([]byte, error) {
 	ext, sniffed, err := storage.SniffExtension(f.Reader)
 	if err != nil {
 		return nil, err
