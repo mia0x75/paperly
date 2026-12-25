@@ -15,7 +15,7 @@ COPY frontend/ ./
 RUN bun run build
 
 # ---- backend: pure-Go static binary (no CGO, see AGENTS.md F3)
-FROM golang:1.26 AS backend
+FROM golang:1.27.5 AS backend
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

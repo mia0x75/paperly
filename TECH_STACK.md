@@ -9,7 +9,7 @@
 
 | 层 | 选型 | 版本 | 说明 |
 |----|------|------|------|
-| 语言 | Go | 1.26+ | `go.mod` 指令；标准库 `embed` 用于前端嵌入 |
+| 语言 | Go | 1.27.5+ | `go.mod` 指令；标准库 `embed` 用于前端嵌入 |
 | Web 框架 | **Echo** | v5 | 性能第一梯队（零分配）、100% `net/http` 兼容、生态成熟 |
 | 数据库 | **modernc.org/sqlite** | latest | 纯 Go、无 CGO、单文件 SQLite；WAL 模式多读单写；应用层串行写队列（见 `docs/adr/0001`） |
 | 数据访问 | **database/sql + jmoiron/sqlx** | latest | sqlx 只做 scan 简化（GetContext/SelectContext/NamedExec/In）；SQL 全部手写；不用 ORM |

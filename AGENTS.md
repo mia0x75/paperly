@@ -33,7 +33,7 @@
 
 | 层 | 选型 |
 |----|------|
-| 后端语言 | Go 1.26+ |
+| 后端语言 | Go 1.27.5+ |
 | Web 框架 | Echo v5 |
 | 数据库 | SQLite（modernc.org/sqlite） |
 | 前端框架 | Vue 3.5+（`<script setup>`） |

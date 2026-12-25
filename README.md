@@ -38,7 +38,7 @@ KPI 概览、上传坚持度趋势（支持 7 天 / 30 天切换、多孩对比�
 
 | 层 | 选型 |
 |----|------|
-| 后端 | Go 1.26+ · Echo v5 · SQLite（modernc.org/sqlite，纯 Go 无 CGO） |
+| 后端 | Go 1.27.5+ · Echo v5 · SQLite（modernc.org/sqlite，纯 Go 无 CGO） |
 | 前端 | Vue 3.5+（`<script setup>`） · Pinia 3 · Vue Router 4 · Tailwind CSS 4 |
 | 图表 | vue-chartjs 5 + Chart.js 4 |
 | 构建 | Bun（前端） · go:embed 单二进制交付（后端） |

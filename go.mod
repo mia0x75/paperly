@@ -1,6 +1,6 @@
 module paperly
 
-go 1.26.8
+go 1.27.5
 
 require (
 	github.com/KarpelesLab/gowebp v0.1.1
