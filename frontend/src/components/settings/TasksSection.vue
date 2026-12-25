@@ -7,7 +7,7 @@
            full-width button last so col-span-2 lands it on its own row. -->
       <div class="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
         <Select v-model="status" :options="statusOptions" class="w-full sm:w-32" @change="load" />
-        <Button variant="outline" class="w-full sm:w-auto" icon="refresh" :loading="loading" @click="load">刷新</Button>
+        <Button variant="outline" class="w-full sm:w-auto" icon="refresh" :loading="loading || refreshing" @click="refresh">刷新</Button>
         <Button
           variant="outline"
           class="col-span-2 w-full sm:col-span-1 sm:w-auto"
@@ -192,6 +192,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import Button from "../ui/Button.vue";
+import { useRefresh } from "../../lib/loading";
 import ConfirmDialog from "../ConfirmDialog.vue";
 import EmptyState from "../EmptyState.vue";
 import ErrorState from "../ErrorState.vue";
@@ -403,5 +404,6 @@ async function clearFinished(): Promise<void> {
   }
 }
 
+const { refreshing, refresh } = useRefresh(load);
 onMounted(load);
 </script>

@@ -2,7 +2,7 @@
   <section id="section-storage" class="bg-card text-card-foreground flex flex-col gap-4 rounded-xl border p-6 shadow-sm">
     <div class="flex items-center justify-between">
       <h2 class="text-base font-semibold tracking-tight">存储健康与冷备份</h2>
-      <Button variant="outline" icon="refresh" :loading="loading" @click="loadAll">刷新</Button>
+      <Button variant="outline" icon="refresh" :loading="loading || refreshing" @click="refresh">刷新</Button>
     </div>
 
     <ErrorState v-if="error !== ''" :message="error" retry-label="重试" @retry="loadAll" />
@@ -89,6 +89,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import Button from "../ui/Button.vue";
+import { useRefresh } from "../../lib/loading";
 import ErrorState from "../ErrorState.vue";
 import Icon from "../Icon.vue";
 import StatusBadge from "../StatusBadge.vue";
@@ -155,6 +156,7 @@ async function createBackup(): Promise<void> {
   }
 }
 
+const { refreshing, refresh } = useRefresh(loadAll);
 onMounted(loadAll);
 
 // Exposed for the top-of-page "back up now" action — one backup code path.

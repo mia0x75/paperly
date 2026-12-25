@@ -2,7 +2,7 @@
   <section id="section-migrations" class="bg-card text-card-foreground flex flex-col gap-4 rounded-xl border p-6 shadow-sm">
     <div class="flex items-center justify-between">
       <h2 class="text-base font-semibold tracking-tight">系统版本迁移与任务游标</h2>
-      <Button variant="outline" icon="refresh" :loading="loading" @click="load">刷新</Button>
+      <Button variant="outline" icon="refresh" :loading="loading || refreshing" @click="refresh">刷新</Button>
     </div>
 
     <ErrorState v-if="error !== ''" :message="error" retry-label="重试" @retry="load" />
@@ -56,6 +56,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import Button from "../ui/Button.vue";
+import { useRefresh } from "../../lib/loading";
 import ErrorState from "../ErrorState.vue";
 import StatusBadge from "../StatusBadge.vue";
 import { settingsApi } from "../../api/settings";
@@ -91,5 +92,6 @@ async function load(): Promise<void> {
   }
 }
 
+const { refreshing, refresh } = useRefresh(load);
 onMounted(load);
 </script>

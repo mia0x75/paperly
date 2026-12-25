@@ -127,6 +127,14 @@ function clickButton(doc: Document, label: string): void {
 const suite: TestSuite = {
   name: "设置子页（7 个独立顶层页）",
   cases: [
+    ["手动刷新在快速响应后仍显示加载反馈", async () => {
+      const r = await storage();
+      clickButton(r.doc, "刷新");
+      await flush();
+      assert(r.doc.querySelector("button .animate-spin") !== null, "刷新图标应旋转");
+      await new Promise(resolve => setTimeout(resolve, 450));
+      assert(r.doc.querySelector("button .animate-spin") === null, "刷新结束");
+    }],
     ["存储页渲染真实数据", async () => {
       const r = await storage();
       assertIncludes(r.text, "存储健康与冷备份", "存储区块");
