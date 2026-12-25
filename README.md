@@ -79,7 +79,7 @@ cd frontend && bun run dev   # 前端开发代理
 | `make test` | `go test ./...` |
 | `make lint` / `make vet` | golangci-lint / go vet |
 | `make fmt` | gofmt 全库格式化 |
-| `make clean` | 清理 `bin/`（不动 `./data`） |
+| `make clean` | 仅删除 `bin/paperly`，保留 `bin/data/` 和配置文件 |
 | `cd frontend && bun run test` | 前端测试 |
 | `cd frontend && bun run typecheck` | vue-tsc 类型检查 |
 

@@ -57,9 +57,9 @@ fmt:
 tidy:
 	$(GO) mod tidy
 
-## clean: 清理构建产物（保留 ./data 数据目录）
+## clean: 仅删除可执行文件，保留同目录的配置和数据
 clean:
-	rm -rf $(BIN_DIR)
+	rm -f -- "$(BIN_DIR)/$(BINARY)"
 
 ## frontend: 构建前端产物到 internal/web/dist（Bun，供 go:embed）
 frontend:
