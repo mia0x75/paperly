@@ -8,8 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"paperly/internal/domain"
 )
@@ -216,7 +215,7 @@ func buildSummarySegment(sig string, author SummaryAuthor, contentHTML string, n
 // UUID) and re-rolls on the rare in-exam collision so deletion by sig stays exact.
 func newSummarySig(existing string) string {
 	for {
-		sig := strings.ReplaceAll(uuid.NewString(), "-", "")[:8]
+		sig := uuid.NewV4().String()[:8]
 		if !strings.Contains(existing, `data-sig="`+sig+`"`) {
 			return sig
 		}
