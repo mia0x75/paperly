@@ -39,7 +39,7 @@ func TestAdvanceGradePromotesGrade(t *testing.T) {
 	require.Equal(t, "已自动升级", notifier.calls[0].title)
 	// rawTarget==9 fires the "grade 9 subjects wrapped up" reminder.
 	require.Equal(t, domain.MessageKindGrade9Reminder, notifier.calls[1].kind)
-	require.Equal(t, "/settings/subjects", notifier.calls[1].link)
+	require.Equal(t, "/subjects", notifier.calls[1].link)
 	require.Contains(t, notifier.calls[1].body, "生物 / 地理")
 
 	// The student also gets their own grade-change notice, bound to their kid_id.

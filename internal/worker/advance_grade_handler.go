@@ -107,7 +107,7 @@ func handleAdvanceGrade(ctx context.Context, deps Deps, task *domain.Task) error
 	if rawTarget == 9 {
 		reminder := fmt.Sprintf("%s升到初三，生物 / 地理应该已结课。如需隐藏请到科目管理中设置。", kid.Name)
 		if _, nerr := deps.Notify.CreateParentNotice(ctx, domain.MessageKindGrade9Reminder,
-			"升入初三提醒", reminder, "/settings/subjects"); nerr != nil {
+			"升入初三提醒", reminder, "/subjects"); nerr != nil {
 			deps.Log.Warn("grade-9 reminder write failed", "kid_id", d.KidID, "err", nerr)
 		}
 	}
