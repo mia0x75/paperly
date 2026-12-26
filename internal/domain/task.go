@@ -87,9 +87,7 @@ type TaskRepository interface {
 	// another try; otherwise it goes failed. Both write last_error. Retry rules see DATABASE_DESIGN
 	// tasks section 7.2. Only running can fail.
 	Fail(ctx context.Context, id int64, lastError string, retryable bool) error
-	// ClearOlderThan clears tasks finished (done/failed/skipped) more than days ago, returning the
-	// deletion count. Section 7.4 retention: caps the table; failed tasks get an observation period
-	// and are not cleared immediately.
+	// ClearOlderThan removes old finished tasks except failed page reorders, which need recovery.
 	ClearOlderThan(ctx context.Context, days int) (int64, error)
 	// WithTx returns a new instance bound to tx.
 	WithTx(tx Tx) TaskRepository

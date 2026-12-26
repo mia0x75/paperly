@@ -830,7 +830,7 @@ AI 产出**不落独立审核队列表**——审核状态内联到 `questions`�
 - **任务队列**：待办 / 失败数（`tasks WHERE status=0` / `status=3`）。
 - **游标状态**：`SELECT task_name, last_id, last_run_at, last_status FROM cursors ORDER BY task_name`。
 - **保留策略**：`metrics` 留 **90 天**（每日维护顺带清理）；`tasks` 清 30 天前的
-  `done/failed/skipped`；`cursors` 不清理。
+  `done/failed/skipped`，但失败的页重排任务保留到恢复成功；`cursors` 不清理。
 - **孤儿 exam 兜底**：列表加 `EXISTS (SELECT 1 FROM pages WHERE exam_id=e.id)`（见 4.1 节）；
   未来加 `cleanup_orphan_exams` 任务扫崩溃残留。
 

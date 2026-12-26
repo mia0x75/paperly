@@ -43,7 +43,7 @@ type DBLocator interface {
 // TaskStore is the task queue interface that maintenance needs (a subset of
 // domain.TaskRepository).
 type TaskStore interface {
-	// ClearOlderThan cleans tasks finished (done/failed/skipped) more than days ago.
+	// ClearOlderThan preserves failed page reorders for recovery.
 	ClearOlderThan(ctx context.Context, days int) (int64, error)
 	// Insert enqueues one pending task and returns its autoincrement id.
 	Insert(ctx context.Context, t *domain.Task) (int64, error)

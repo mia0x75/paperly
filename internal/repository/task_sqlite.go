@@ -292,17 +292,15 @@ WHERE id = ? AND status = ?`,
 	return affectedOrNotFound(res, "task")
 }
 
-// Deletes explicitly concluded tasks (done/failed/skipped) with finished_at < datetime('now', ?)
-// (status IN allowlist). pending/running are never time-cleaned; rows with NULL finished_at
-// are not deleted. The comparison is inside SQLite (datetime('now', ?) relative to UTC),
-// matching finished_at's storage convention. Uses the write pool.
+// A failed reorder still owns staged files and blocks edits until recovery.
 func (r *TaskRepoSQLite) ClearOlderThan(ctx context.Context, days int) (int64, error) {
 	res, err := r.writeExt().ExecContext(ctx, `
 DELETE FROM tasks
 WHERE status IN (?, ?, ?)
-  AND finished_at IS NOT NULL
+  AND NOT (kind = ? AND status = ?)
   AND finished_at < datetime('now', ?)`,
 		domain.TaskStatusDone, domain.TaskStatusFailed, domain.TaskStatusSkipped,
+		domain.TaskKindReorderPages, domain.TaskStatusFailed,
 		fmt.Sprintf("-%d days", days))
 	if err != nil {
 		return 0, fmt.Errorf("clear tasks older than %d days: %w", days, err)

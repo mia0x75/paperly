@@ -308,6 +308,21 @@ func TestTaskRepoFailNonRetryable(t *testing.T) {
 	require.Equal(t, "参数越界", *got.LastError)
 }
 
+func TestCleanupPreservesFailedReorderUntilRecovered(t *testing.T) {
+	ctx, db := t.Context(), openTestDB(t)
+	tasks := NewTaskRepoSQLite(db)
+	old := sqlDateTime(time.Now().Add(-31 * 24 * time.Hour))
+	id := insertTimedTask(t, db, domain.TaskKindReorderPages, 50, domain.TaskStatusFailed, old, old)
+	n, err := tasks.ClearOlderThan(ctx, 30)
+	require.NoError(t, err)
+	require.Zero(t, n)
+	_, err = db.Write().ExecContext(ctx, `UPDATE tasks SET status=? WHERE id=?`, domain.TaskStatusDone, id)
+	require.NoError(t, err)
+	n, err = tasks.ClearOlderThan(ctx, 30)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, n)
+}
+
 // TestTaskRepoClearOlderThan: only clears finalized tasks (done/failed/skipped) older than days;
 // pending/running are never time-budget cleaned.
 func TestTaskRepoClearOlderThan(t *testing.T) {

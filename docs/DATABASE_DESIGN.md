@@ -2391,10 +2391,11 @@ SELECT * FROM tasks WHERE status = 3 ORDER BY finished_at DESC;
 ### 7.4 清理（可选）
 
 ```sql
--- 清 30 天前的 done / failed / skipped
+-- 清 30 天前的 done / failed / skipped，保留失败的页重排任务用于恢复
 DELETE FROM tasks
 WHERE status IN (2, 3, 4)
-  AND finished_at < date('now', '-30 days', 'localtime');
+  AND NOT (kind = 5 AND status = 3)
+  AND finished_at < datetime('now', '-30 days');
 ```
 
 ---
@@ -2412,7 +2413,7 @@ WHERE status IN (2, 3, 4)
 | **`detail` 存 JSON** | 附加参数灵活；不为每种任务加列 |
 | **允许重复入队** | Handler 全量重算幂等；不靠入队去重（`detail` 载荷随任务走） |
 | **不与 `cursors` 合并** | 职责不同：`tasks` = 事件队列；`cursors` = 大任务断点 |
-| **30 天清理已完成** | 控制表大小；失败任务保留 |
+| **30 天清理已完成** | 控制表大小；失败的页重排任务保留到恢复成功 |
 
 ---
 
