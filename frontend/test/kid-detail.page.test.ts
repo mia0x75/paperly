@@ -32,14 +32,14 @@ const RESET_CODE = {
   kid_url: "/kid/newcode1",
 };
 
-async function mountDetail(overrides?: { get?: unknown; pin?: unknown }): Promise<MountResult> {
+async function mountDetail(overrides?: { get?: unknown; pin?: unknown; put?: unknown }): Promise<MountResult> {
   return mountPage(KidDetailPage, {
     path: "/kids/7",
     responses: {
       "GET /api/kids/7/subjects": [{ id: 1 }, { id: 3 }],
       "GET /api/kids/7": overrides?.get ?? STUDENT,
       "GET /api/subjects": [{ id: 1, mandatory: 1, mask: 7 }, { id: 2, mask: 2 }, { id: 3, mask: 4 }],
-      "PUT /api/kids/7": STUDENT,
+      "PUT /api/kids/7": overrides?.put ?? STUDENT,
       "DELETE /api/kids/7": {},
       "POST /api/kids/7/access_code/reset": RESET_CODE,
       "POST /api/kids/7/pin/reset": overrides?.pin ?? { kid_id: 7, pin_set: true },
@@ -106,6 +106,18 @@ const suite: TestSuite = {
     ["毕业后资料只读", async () => {
       const r = await mountDetail({ get: { ...STUDENT, status: 2 } });
       assert(!r.text.includes("保存"), "毕业后不提供保存");
+    }],
+
+    ["保存期间锁定资料，完成后恢复编辑", async () => {
+      const pending = Promise.withResolvers<typeof STUDENT>();
+      const r = await mountDetail({ put: pending.promise });
+      clickButton(r.doc, "保存");
+      await flush();
+      const fields = () => r.doc.querySelectorAll('input[type="text"]:disabled, [role="combobox"]:disabled').length;
+      assertEqual(fields(), 3, "锁定姓名、年级和性别");
+      pending.resolve(STUDENT);
+      await flush();
+      assertEqual(fields(), 0, "恢复编辑");
     }],
 
     ["表单预填年级为下拉选中值", async () => {

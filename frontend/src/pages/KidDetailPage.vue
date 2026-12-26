@@ -38,15 +38,15 @@
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <label class="flex flex-col gap-1 text-sm">
             <span class="text-muted-foreground">姓名 <span class="text-destructive">*</span></span>
-            <input v-model="form.name" type="text" :class="[FIELD_BASE, 'h-9']" />
+            <input v-model="form.name" :disabled="saving" type="text" :class="[FIELD_BASE, 'h-9']" />
           </label>
           <label class="flex flex-col gap-1 text-sm">
             <span class="text-muted-foreground">年级 <span class="text-destructive">*</span></span>
-            <Select v-model="form.grade" :options="GRADE_OPTIONS" placeholder="请选择年级" />
+            <Select v-model="form.grade" :disabled="saving" :options="GRADE_OPTIONS" placeholder="请选择年级" />
           </label>
           <label class="flex flex-col gap-1 text-sm">
             <span class="text-muted-foreground">性别</span>
-            <Select v-model="form.gender" :options="GENDER_OPTIONS" placeholder="未填写" />
+            <Select v-model="form.gender" :disabled="saving" :options="GENDER_OPTIONS" placeholder="未填写" />
           </label>
         </div>
         <div class="mt-4 flex items-center gap-3">
