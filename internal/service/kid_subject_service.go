@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"paperly/internal/domain"
@@ -25,19 +24,7 @@ func NewKidSubjectService(kidRepo domain.KidRepository, subjectRepo domain.Subje
 // List returns the subjects currently whitelisted for the kid, ordered by sort_order
 // (consistent with the dictionary). Returns ErrNotFound when the kid is missing.
 func (s *KidSubjectService) List(ctx context.Context, kidID int64) ([]*domain.Subject, error) {
-	if err := s.ensureKid(ctx, kidID); err != nil {
-		return nil, err
-	}
-	ids, err := s.kidSubRepo.ListSubjectIDs(ctx, kidID)
-	if err != nil {
-		return nil, fmt.Errorf("list kid %d subjects: %w", kidID, err)
-	}
-	if len(ids) == 0 {
-		// No kid_subjects rows: the kid has no subjects ("no records"). There is no
-		// mask fallback anywhere, so an empty list is the truthful answer.
-		return []*domain.Subject{}, nil
-	}
-	return s.subjectRepo.ListByIDs(ctx, ids)
+	return NewSubjectServiceWithKids(s.subjectRepo, s.kidRepo, s.kidSubRepo).ListForKid(ctx, kidID)
 }
 
 // Set replaces the kid's whitelist with subjectIDs.
@@ -120,15 +107,4 @@ func validateKidSubjects(ctx context.Context, subjectRepo domain.SubjectReposito
 		seen[sub.ID] = true
 	}
 	return unique, nil
-}
-
-// ensureKid returns ErrNotFound when the kid does not exist.
-func (s *KidSubjectService) ensureKid(ctx context.Context, kidID int64) error {
-	if _, err := s.kidRepo.GetByID(ctx, kidID); err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return domain.ErrNotFound
-		}
-		return fmt.Errorf("get kid %d: %w", kidID, err)
-	}
-	return nil
 }

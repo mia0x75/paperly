@@ -161,6 +161,12 @@ func newService(t *testing.T, now time.Time) (*Service, *fakeMetricsRepo, *fakeT
 	return svc, repo, tasks, kids
 }
 
+func TestUintBytesToKB(t *testing.T) {
+	require.Zero(t, uintBytesToKB(1023))
+	require.EqualValues(t, 1, uintBytesToKB(1024))
+	require.Equal(t, int64(^uint64(0)/1024), uintBytesToKB(^uint64(0)))
+}
+
 func TestInvalidAssetsDirectorySkipsGauge(t *testing.T) {
 	svc, repo, _, _ := newService(t, time.Now())
 	require.NoError(t, os.WriteFile(filepath.Join(svc.dataDir, "assets"), nil, 0600))

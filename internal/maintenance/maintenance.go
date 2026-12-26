@@ -326,15 +326,7 @@ func bytesToKB(n int64) int64 {
 	return n / 1024
 }
 
-// uintBytesToKB converts unsigned bytes to KB (guards against extreme-value overflow).
+// Divide first so even MaxUint64 bytes fit in int64 KB.
 func uintBytesToKB(n uint64) int64 {
-	const maxKB = int64(^uint64(0)>>1) / 1024 // max int64
-	kb := int64(n / 1024)
-	if kb > maxKB {
-		return maxKB
-	}
-	if kb < 0 {
-		return 0
-	}
-	return kb
+	return int64(n / 1024)
 }

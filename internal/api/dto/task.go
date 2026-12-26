@@ -57,15 +57,6 @@ type TaskListResponse struct {
 	Counts     map[string]int `json:"counts"`
 }
 
-// TaskCounts is the count per status (keys are decimal strings of the status enum,
-// convenient to use directly as object keys).
-type TaskCounts map[string]int
-
-// TaskRetryResponse is the response body for POST /api/tasks/:id/retry.
-type TaskRetryResponse struct {
-	TaskDetail
-}
-
 // TaskClearFinishedResponse is the response body for POST /api/tasks/clear-finished.
 type TaskClearFinishedResponse struct {
 	Deleted int64 `json:"deleted"`
