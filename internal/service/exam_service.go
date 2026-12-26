@@ -363,21 +363,21 @@ func (s *ExamService) Delete(ctx context.Context, id int64) error {
 // Attribution is unrestricted: restore and delete are a symmetric pair — whoever can
 // delete can restore (kid-side attribution checks live in the handler, same basis as
 // Delete).
-func (s *ExamService) Restore(ctx context.Context, id int64) (*domain.Exam, error) {
+func (s *ExamService) Restore(ctx context.Context, id int64) (*domain.Exam, []*domain.Page, error) {
 	existing, err := s.repo.GetByID(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if existing.Status != domain.ExamStatusDeleted {
-		return nil, fmt.Errorf("%w: exam is not deleted, nothing to restore", domain.ErrInvalidState)
+		return nil, nil, fmt.Errorf("%w: exam is not deleted, nothing to restore", domain.ErrInvalidState)
 	}
 	if err := s.repo.Restore(ctx, id); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
-			return nil, domain.ErrNotFound
+			return nil, nil, domain.ErrNotFound
 		}
-		return nil, fmt.Errorf("restore exam: %w", err)
+		return nil, nil, fmt.Errorf("restore exam: %w", err)
 	}
-	return s.Get(ctx, id)
+	return s.GetDetail(ctx, id)
 }
 
 func sha256Hex(blob []byte) string {

@@ -488,13 +488,14 @@ func TestExamRestore(t *testing.T) {
 
 	// An active exam cannot be restored: the status gate reports ErrInvalidState
 	// (distinct from "not found").
-	_, err = svc.Restore(ctx, id)
+	_, _, err = svc.Restore(ctx, id)
 	require.ErrorIs(t, err, domain.ErrInvalidState)
 
 	require.NoError(t, svc.Delete(ctx, id))
 
-	got, err := svc.Restore(ctx, id)
+	got, pages, err := svc.Restore(ctx, id)
 	require.NoError(t, err)
+	require.Len(t, pages, 1)
 	require.Equal(t, domain.ExamStatusActive, got.Status)
 
 	items, _, err := svc.List(ctx, domain.ListExamFilter{Status: domain.ExamStatusActive})
@@ -502,9 +503,9 @@ func TestExamRestore(t *testing.T) {
 	require.Len(t, items, 1)
 
 	// Restoring again → ErrInvalidState; a nonexistent exam → ErrNotFound.
-	_, err = svc.Restore(ctx, id)
+	_, _, err = svc.Restore(ctx, id)
 	require.ErrorIs(t, err, domain.ErrInvalidState)
-	_, err = svc.Restore(ctx, 999)
+	_, _, err = svc.Restore(ctx, 999)
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }
 

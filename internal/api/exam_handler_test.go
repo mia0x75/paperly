@@ -448,6 +448,9 @@ func TestAPIExamRestore(t *testing.T) {
 	status, resp = doJSON(t, e, http.MethodPost, "/api/exams/"+id1+"/restore", "")
 	require.Equal(t, http.StatusOK, status)
 	require.EqualValues(t, domain.ExamStatusActive, resp["data"].(map[string]any)["status"])
+	_, detail := doJSON(t, e, http.MethodGet, "/api/exams/"+id1, "")
+	require.Len(t, detail["data"].(map[string]any)["pages"], 1)
+	require.Equal(t, detail["data"], resp["data"])
 
 	_, listResp := doJSON(t, e, http.MethodGet, "/api/exams", "")
 	require.Len(t, listResp["data"].(map[string]any)["items"], 1)

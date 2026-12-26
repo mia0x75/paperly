@@ -149,9 +149,9 @@ func (h *ExamHandler) Restore(c *echo.Context) error {
 			return mapExamError(c, domain.ErrNotFound)
 		}
 	}
-	exam, err := h.svc.Restore(c.Request().Context(), id)
+	exam, pages, err := h.svc.Restore(c.Request().Context(), id)
 	if err != nil {
 		return mapExamError(c, err)
 	}
-	return ok(c, dto.NewExamDetail(exam, nil))
+	return ok(c, dto.NewExamDetail(exam, pages))
 }

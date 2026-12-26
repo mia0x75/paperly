@@ -861,7 +861,7 @@ const suite: TestSuite = {
       const r = await mountViewer({
         exam: { ...EXAM, status: 2 },
         extra: {
-          "POST /api/exams/5/restore": { ...EXAM, status: 1 },
+          "POST /api/exams/5/restore": { ...EXAM, pages: [EXAM.pages[0]], page_count: 1 },
         },
       });
       await flush();
@@ -885,6 +885,8 @@ const suite: TestSuite = {
         "确认后恢复一次",
       );
       assertIncludes(r.text, "正常", "状态徽章回「正常」");
+      assertIncludes(r.text, "1 张图片", "采用恢复响应中的最新页数");
+      assert(!!r.doc.querySelector('img[alt="第 1 页"]'), "恢复后展示页图");
       assertIncludes(r.text, "删除试卷", "恢复后按钮切回「删除试卷」");
       assertNotIncludes(r.text, "恢复试卷", "恢复后不再显示恢复按钮");
     }],
