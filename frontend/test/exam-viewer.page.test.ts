@@ -902,6 +902,37 @@ const suite: TestSuite = {
       assert(!!r.doc.querySelector('img[alt="P2"]'), "保留缩略图");
     }],
 
+    ["保存资料后保留并发更新的总结与画廊", async () => {
+      const oldSummary = sign("a", 1, 1, "旧总结");
+      const newSummary = sign("b", 1, 1, "新总结");
+      const r = await mountViewer({
+        exam: { ...EXAM, summary: oldSummary },
+        extra: {
+          "POST /api/exams/5/summary": { summary: newSummary },
+          "PUT /api/exams/5": { ...EXAM, summary: oldSummary, pages: [], page_count: 0 },
+        },
+      });
+      await flush();
+      const prose = r.doc.querySelector(".ProseMirror") as unknown as {
+        editor: import("@tiptap/vue-3").Editor;
+      };
+      prose.editor.commands.setContent("<p>新总结</p>");
+      await nextTick();
+      clickButton(r.doc, "追加总结");
+      await flush();
+      assertIncludes(r.text, "新总结", "总结已更新");
+      assertNotIncludes(r.text, "旧总结", "旧总结已被替换");
+
+      clickButton(r.doc, "编辑");
+      await flush();
+      clickButton(r.doc, "保存");
+      await flush();
+      assertIncludes(r.text, "新总结", "延迟的资料响应不得覆盖更新的总结");
+      assertNotIncludes(r.text, "旧总结", "旧总结不得重新出现");
+      assertIncludes(r.text, "2 张图片", "保留并发更新的页数");
+      assert(!!r.doc.querySelector('img[alt="P2"]'), "保留画廊缩略图");
+    }],
+
     ["切换科目后保存为新 id", async () => {
       const r = await mountViewer();
       await flush();

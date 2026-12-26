@@ -617,12 +617,20 @@ async function save(): Promise<void> {
       exam_date: form.examDate || null,
       kid_id: isKid.value ? (exam.value?.kid_id ?? null) : (form.kidId > 0 ? form.kidId : null),
     });
-    // PUT omits cleared fields and returns an empty gallery. Keep only the local pages.
-    exam.value = {
-      ...updated,
-      page_count: exam.value?.pages.length ?? updated.page_count,
-      pages: exam.value?.pages ?? updated.pages,
-    };
+    // PUT owns metadata only. Keep newer local summary/page state if the
+    // response was produced before a concurrent summary or page update.
+    if (exam.value) {
+      exam.value = {
+        ...exam.value,
+        title: updated.title,
+        subject_id: updated.subject_id,
+        grade: updated.grade,
+        exam_type: updated.exam_type,
+        exam_date: updated.exam_date,
+        kid_id: updated.kid_id,
+        updated_at: updated.updated_at,
+      };
+    }
     saved.value = true;
     showEdit.value = false;
   } catch (e) {
