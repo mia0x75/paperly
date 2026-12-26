@@ -54,6 +54,7 @@
                 {{ row.title }}
               </button>
             </span>
+            <p v-if="row.body" class="text-muted-foreground mt-1 whitespace-normal text-sm">{{ row.body }}</p>
           </template>
           <template #cell-kind="{ row }">
             {{ kindLabel(Number(row.kind)) }}

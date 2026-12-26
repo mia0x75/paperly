@@ -157,6 +157,7 @@ type messageListBody struct {
 			ID     int64  `json:"id"`
 			Kind   int    `json:"kind"`
 			Title  string `json:"title"`
+			Body   string `json:"body"`
 			IsRead bool   `json:"is_read"`
 		} `json:"items"`
 		NextCursor int64 `json:"next_cursor"`
@@ -189,7 +190,12 @@ func postJSONAs[T any](t *testing.T, e *echo.Echo, target string) (int, T) {
 // The parent side only sees parent notifications; kid notifications must not appear
 // in the parent list.
 func TestMessageListParentSeesOnlyParentAudience(t *testing.T) {
-	e := newMessageServer(seedAPI())
+	repo := seedAPI()
+	reminder, detail := "请核对新学段科目", "open /private/data/backup: permission denied"
+	repo.rows[0].Body = &reminder
+	repo.rows[1].Kind = domain.MessageKindBackupFailed
+	repo.rows[1].Body = &detail
+	e := newMessageServer(repo)
 
 	status, body := getJSONAs[messageListBody](t, e, "/api/messages")
 	require.Equal(t, http.StatusOK, status)
@@ -200,6 +206,9 @@ func TestMessageListParentSeesOnlyParentAudience(t *testing.T) {
 	}
 	// id DESC: newest first.
 	require.EqualValues(t, 3, body.Data.Items[0].ID)
+	require.Equal(t, reminder, body.Data.Items[2].Body)
+	require.NotEmpty(t, body.Data.Items[1].Body)
+	require.NotContains(t, body.Data.Items[1].Body, "/private")
 }
 
 // Badge = unread count (already-read ones do not count).

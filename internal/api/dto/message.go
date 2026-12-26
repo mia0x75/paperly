@@ -7,15 +7,11 @@ import (
 )
 
 // MessageSummary is a GET /api/messages list item (Summary view).
-//
-// The bell dropdown shows "title + type + when + read/unread"; body stays out (it would bloat the
-// dropdown), but link is included so a click can jump straight to the relevant page
-// (e.g. the grade-9 reminder links to /settings/subjects). Business identifier is title
-// (messages has no status column).
 type MessageSummary struct {
 	ID        int64     `json:"id"`
 	Kind      int       `json:"kind"`
 	Title     string    `json:"title"`
+	Body      string    `json:"body,omitempty"`
 	Link      string    `json:"link"`
 	IsRead    bool      `json:"is_read"`
 	CreatedAt time.Time `json:"created_at"`
@@ -67,6 +63,12 @@ func NewMessageSummary(m *domain.Message) MessageSummary {
 		Title:     m.Title,
 		IsRead:    m.IsRead,
 		CreatedAt: m.CreatedAt,
+	}
+	// Backup failures store raw filesystem errors, including local paths.
+	if m.Kind == domain.MessageKindBackupFailed {
+		s.Body = "请检查备份目录的写入权限和可用空间，然后手动备份。"
+	} else if m.Body != nil {
+		s.Body = *m.Body
 	}
 	if m.Link != nil {
 		s.Link = *m.Link

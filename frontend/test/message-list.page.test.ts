@@ -14,6 +14,7 @@ const OLDER = "2026-09-30T09:00:00Z";
 
 /** A message row as returned by GET /api/messages (Summary view). */
 interface Row {
+  body?: string;
   id: number;
   kind: number;
   title: string;
@@ -48,7 +49,7 @@ function page(items: Row[], nextCursor = 0, hasMore = false) {
 function page1() {
   return page(
     [
-      row({ id: 12, kind: 6, title: "薄弱点已攻克", is_read: false }),
+      row({ id: 12, kind: 6, title: "薄弱点已攻克", body: "请查看复习记录", is_read: false }),
       row({ id: 11, kind: 7, title: "有 3 道错题待复习", is_read: true, created_at: OLDER }),
     ],
     10,
@@ -117,6 +118,7 @@ const suite: TestSuite = {
 
       assertEqual(r.doc.body.querySelectorAll("tbody tr").length, 2, "应渲染两行通知");
       assertIncludes(r.text, "薄弱点已攻克", "通知标题");
+      assertIncludes(r.text, "请查看复习记录", "通知正文");
       assertIncludes(r.text, "有 3 道错题待复习", "通知标题");
       assertIncludes(r.text, "薄弱点攻克", "类型中文映射");
       assert(

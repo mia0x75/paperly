@@ -424,6 +424,7 @@ export interface MessageSummary {
   id: number;
   kind: number;
   title: string;
+  body?: string;
   /** In-app jump target ("" = not navigable); see kindLabel's peers in lib/message.ts. */
   link: string;
   is_read: boolean;
