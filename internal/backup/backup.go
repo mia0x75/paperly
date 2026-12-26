@@ -130,8 +130,11 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 	dbPath := stem + ".db"
 	dbName := filepath.Base(dbPath)
 	assetRoot := filepath.Join(dir, copiedDirName("assets", ts))
+	for _, tier := range tierOrder {
+		reclaimInterrupted(ctx, filepath.Join(s.backupRoot(), string(tier)))
+	}
 	// Rollback must never remove files left by a previous run at this timestamp.
-	for _, path := range []string{dbPath, assetRoot, stem + ".manifest.json", stem + ".pruning"} {
+	for _, path := range []string{dbPath, assetRoot, stem + ".manifest.json", stem + ".pruning", stem + ".creating", stem + ".manifest.tmp"} {
 		if _, err := os.Lstat(path); err == nil {
 			return nil, 0, s.fail(ctx, fmt.Errorf("backup %s: %w", dbName, os.ErrExist))
 		} else if !os.IsNotExist(err) {
@@ -151,32 +154,31 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, 0, s.fail(ctx, fmt.Errorf("create backup dir: %w", err))
 	}
+	marker := stem + ".creating"
+	if err := os.WriteFile(marker, []byte(string(t)+"/"+dbName), 0o600); err != nil {
+		_ = os.Remove(marker)
+		return nil, 0, s.fail(ctx, fmt.Errorf("mark backup in progress: %w", err))
+	}
+	abort := func(cause error) (*Manifest, int, error) {
+		return nil, 0, s.fail(ctx, errors.Join(cause, discardBackup(dir, ts)))
+	}
 	if err := s.opsRepo.VacuumInto(ctx, dbPath); err != nil {
-		return nil, 0, s.fail(ctx, err)
+		return abort(err)
 	}
 
 	// Step 2: consistency check — open the backup file independently and run a
 	// full integrity_check; a bad backup is discarded on the spot.
 	integrity, err := s.opsRepo.VerifyFileIntegrity(ctx, dbPath)
 	if err != nil {
-		_ = os.Remove(dbPath)
-		return nil, 0, s.fail(ctx, fmt.Errorf("verify backup integrity: %w", err))
+		return abort(fmt.Errorf("verify backup integrity: %w", err))
 	}
 	if integrity != "ok" {
-		_ = os.Remove(dbPath)
-		return nil, 0, s.fail(ctx, fmt.Errorf("backup integrity check failed: %s", integrity))
+		return abort(fmt.Errorf("backup integrity check failed: %s", integrity))
 	}
 
 	info, err := os.Stat(dbPath)
 	if err != nil {
-		_ = os.Remove(dbPath)
-		return nil, 0, s.fail(ctx, fmt.Errorf("stat backup file: %w", err))
-	}
-
-	// Only a verified snapshot gets a manifest and becomes visible to downloads.
-	abort := func(cause error) (*Manifest, int, error) {
-		discardBackup(dir, ts)
-		return nil, 0, s.fail(ctx, cause)
+		return abort(fmt.Errorf("stat backup file: %w", err))
 	}
 
 	if err := s.opsRepo.CheckBackupPages(ctx, dbPath, nil); err != nil {
@@ -199,6 +201,9 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 	m.AssetsBytes = assetsBytes
 	if err := s.writeManifest(dir, ts, m); err != nil {
 		return abort(err)
+	}
+	if err := os.Remove(marker); err != nil {
+		slog.WarnContext(ctx, "remove backup creation marker", "error", err)
 	}
 
 	pruned, err := s.applyRetention(m)
@@ -234,13 +239,54 @@ func (s *Service) verifyCopiedPages(ctx context.Context, dbPath, assetRoot strin
 	})
 }
 
-// discardBackup clears all artifacts of one incomplete backup. It only deletes
-// files belonging to this run's timestamp and does not touch other backups in
-// the directory.
-func discardBackup(dir, ts string) {
-	_ = os.Remove(filepath.Join(dir, backupFilePrefix+ts+".db"))
-	_ = os.Remove(filepath.Join(dir, backupFilePrefix+ts+".manifest.json"))
-	_ = os.RemoveAll(filepath.Join(dir, copiedDirName("assets", ts)))
+// AssetLock excludes live writers. A missing manifest alone never proves ownership.
+func reclaimInterrupted(ctx context.Context, dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
+		slog.WarnContext(ctx, "scan interrupted backups", "error", err)
+	}
+	for _, e := range entries {
+		name, ok := strings.CutSuffix(e.Name(), ".creating")
+		if !ok || !strings.HasPrefix(name, backupFilePrefix) {
+			continue
+		}
+		ts := strings.TrimPrefix(name, backupFilePrefix)
+		if _, err := time.Parse(backupTimestampLayout, ts); err != nil {
+			continue
+		}
+		stem := filepath.Join(dir, name)
+		if _, err := os.Lstat(stem + ".manifest.json"); !os.IsNotExist(err) {
+			continue
+		}
+		if _, err := os.Lstat(stem + ".pruning"); !os.IsNotExist(err) {
+			continue
+		}
+		want := filepath.Base(dir) + "/" + name + ".db"
+		st, err := e.Info()
+		if err != nil || !st.Mode().IsRegular() || st.Size() != int64(len(want)) {
+			continue
+		}
+		if data, err := os.ReadFile(stem + ".creating"); err != nil || string(data) != want {
+			continue
+		}
+		if err := discardBackup(dir, ts); err != nil {
+			slog.WarnContext(ctx, "remove interrupted backup", "error", err)
+		}
+	}
+}
+
+// Keep the marker until cleanup succeeds so a later Create can retry.
+func discardBackup(dir, ts string) error {
+	stem := filepath.Join(dir, backupFilePrefix+ts)
+	for _, suffix := range []string{".db", ".manifest.tmp"} {
+		if err := os.Remove(stem + suffix); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	if err := os.RemoveAll(filepath.Join(dir, copiedDirName("assets", ts))); err != nil {
+		return err
+	}
+	return os.Remove(stem + ".creating")
 }
 
 func (s *Service) fail(ctx context.Context, err error) error {
@@ -255,11 +301,11 @@ func (s *Service) writeManifest(dir, ts string, m *Manifest) error {
 	if err != nil {
 		return fmt.Errorf("marshal manifest: %w", err)
 	}
-	path := filepath.Join(dir, backupFilePrefix+ts+".manifest.json")
-	if err := os.WriteFile(path, blob, 0o640); err != nil {
+	stem := filepath.Join(dir, backupFilePrefix+ts)
+	if err := os.WriteFile(stem+".manifest.tmp", blob, 0o640); err != nil {
 		return fmt.Errorf("write manifest: %w", err)
 	}
-	return nil
+	return os.Rename(stem+".manifest.tmp", stem+".manifest.json")
 }
 
 func (m Manifest) retentionOrder() int64 {

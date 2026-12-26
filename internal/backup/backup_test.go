@@ -32,6 +32,9 @@ func (f *fakeOpsRepo) VacuumInto(_ context.Context, dest string) error {
 	}
 	f.vacuumPaths = append(f.vacuumPaths, dest)
 	if f.vacuumErr != nil {
+		if err := os.WriteFile(dest, []byte("partial"), 0o600); err != nil {
+			return err
+		}
 		return f.vacuumErr
 	}
 	// Simulate VACUUM INTO actually producing an openable SQLite file.
@@ -291,6 +294,42 @@ func TestBackupCreateVacuumFailRecordsFail(t *testing.T) {
 	require.Contains(t, met.incs, domain.MetricBackupFail)
 	require.NotContains(t, met.incs, domain.MetricBackupSuccess)
 	require.NoFileExists(t, filepath.Join(dir, "backup", "daily", "paperly_20260910_030000.db"))
+}
+
+func TestCreateReclaimsOnlyMarkedUnpublishedCopies(t *testing.T) {
+	svc, ops, _, _ := newTestService(t, fixedNow())
+	dir := filepath.Join(svc.backupRoot(), "weekly")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	stem := func(ts string) string { return filepath.Join(dir, backupFilePrefix+ts) }
+	mark := func(ts string) {
+		require.NoError(t, os.WriteFile(stem(ts)+".creating", []byte("weekly/paperly_"+ts+".db"), 0o600))
+	}
+	const interrupted = "20260928_020000"
+	mark(interrupted)
+	require.NoError(t, os.WriteFile(stem(interrupted)+".db", []byte("partial"), 0o600))
+	assets := filepath.Join(dir, "assets_"+interrupted)
+	require.NoError(t, os.Mkdir(assets, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(assets, "page"), []byte("partial"), 0o600))
+	const published = "20260928_010000"
+	seedSnapshot(t, dir, published)
+	mark(published)
+	legacy := stem("20260928_000000")
+	require.NoError(t, os.WriteFile(legacy+".db", []byte("original"), 0o600))
+	require.NoError(t, os.WriteFile(legacy+".creating", []byte("unknown"), 0o600))
+	ops.onVacuum = func() {
+		require.NoDirExists(t, assets)
+		require.NoFileExists(t, stem(interrupted)+".db")
+		require.NoFileExists(t, stem(interrupted)+".creating")
+		data, err := os.ReadFile(stem("20260928_030000") + ".creating")
+		require.NoError(t, err)
+		require.Equal(t, "weekly/paperly_20260928_030000.db", string(data))
+	}
+	_, n, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	require.Zero(t, n)
+	require.FileExists(t, legacy+".db")
+	require.FileExists(t, stem(published)+".db")
+	require.NoFileExists(t, stem("20260928_030000")+".creating")
 }
 
 func TestBackupCreateIntegrityFailDeletesBadFile(t *testing.T) {
@@ -581,7 +620,7 @@ func TestBackupCopiesMissingAssetsIsZero(t *testing.T) {
 }
 
 func TestCreatePreservesPreviousBackupArtifacts(t *testing.T) {
-	for _, name := range []string{"assets_20260928_030000", "paperly_20260928_030000.manifest.json", "paperly_20260928_030000.pruning"} {
+	for _, name := range []string{"assets_20260928_030000", "paperly_20260928_030000.manifest.json", "paperly_20260928_030000.pruning", "paperly_20260928_030000.creating", "paperly_20260928_030000.manifest.tmp"} {
 		t.Run(name, func(t *testing.T) {
 			svc, ops, _, root := newTestService(t, fixedNow())
 			path := filepath.Join(root, "backup", "weekly", name)
