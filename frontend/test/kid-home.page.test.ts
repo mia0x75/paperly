@@ -48,6 +48,22 @@ function session(responses: Record<string, unknown>): {
 const suite: TestSuite = {
   name: "KidHomePage（学生 Dashboard）",
   cases: [
+    ["学生切回30天后忽略迟到的7天错误", async () => {
+      const old = Promise.withResolvers<unknown>();
+      const r = await mountPage(KidHomePage, session({
+        "/api/kid/dashboard?trend_days=7": old.promise,
+        "/api/kid/dashboard": DASHBOARD,
+        "/api/me": ME,
+      }));
+      clickButton(r.doc, "7d");
+      await flush();
+      clickButton(r.doc, "30d");
+      await flush();
+      old.resolve({ code: 50001, message: "旧请求失败" });
+      await flush();
+      assertIncludes(r.text, "我的坚持度", "保留30天看板");
+      assertNotIncludes(r.text, "旧请求失败", "忽略旧错误");
+    }],
     ["已毕业孩子直接查看归档入口", async () => {
       const r = await mountPage(KidHomePage, session({ "/api/me": { ...ME, status: 2 } }));
       assert(!r.requests.some((u) => u.includes("/api/kid/dashboard")), "不请求在读看板");

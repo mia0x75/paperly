@@ -100,6 +100,7 @@ import { kidNameById } from "../lib/kid";
 import { examApi } from "../api/exam";
 import { subjectApi, type Subject } from "../api/subject";
 import { useKidStore } from "../stores/kid";
+import { useLatestRequest } from "../lib/useLatestRequest";
 import type { ExamSummary } from "../api/types";
 
 /**
@@ -164,7 +165,9 @@ function statusDotClass(value: number): string {
   }
 }
 
+const startRequest = useLatestRequest();
 async function load(): Promise<void> {
+  const current = startRequest();
   loading.value = true;
   error.value = "";
   try {
@@ -173,14 +176,16 @@ async function load(): Promise<void> {
       // undefined is skipped by the request layer (= all kids)
       kid_id: scopeKidId.value ?? undefined,
     });
+    if (!current()) return;
     rows.value = res.items ?? [];
     hasMore.value = res.has_more;
   } catch (e) {
+    if (!current()) return;
     error.value = e instanceof Error ? e.message : String(e);
     rows.value = [];
     hasMore.value = false;
   } finally {
-    loading.value = false;
+    if (current()) loading.value = false;
   }
 }
 

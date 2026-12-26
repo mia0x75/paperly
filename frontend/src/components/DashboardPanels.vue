@@ -156,6 +156,7 @@ import StorageTrendCard from "./StorageTrendCard.vue";
 import SubjectDonut from "./SubjectDonut.vue";
 import { subjectApi, type Subject } from "../api/subject";
 import { useKidStore } from "../stores/kid";
+import { useLatestRequest } from "../lib/useLatestRequest";
 import {
   AREA_FILL_ALPHA,
   DOT_SIZE,
@@ -324,20 +325,23 @@ const radarKidForSubjects = computed(() =>
   props.isKid ? props.kidId : (radarKidId.value ?? 0),
 );
 
+const startRadarRequest = useLatestRequest();
 // Axes from kid_subjects (grade/track mask fallback — see backend ListForKid). This
 // endpoint is readable by both tokens, unlike parent-only /api/kids/:id/subjects.
 // Empty falls back to generic placeholder axes, never an empty radar.
 watch(
   radarKidForSubjects,
   async (id) => {
+    const current = startRadarRequest();
     if (id <= 0) {
       radarSubjects.value = [];
       return;
     }
     try {
-      radarSubjects.value = (await subjectApi.list(undefined, undefined, id)) ?? [];
+      const subjects = await subjectApi.list(undefined, undefined, id);
+      if (current()) radarSubjects.value = subjects ?? [];
     } catch {
-      radarSubjects.value = [];
+      if (current()) radarSubjects.value = [];
     }
   },
   { immediate: true },

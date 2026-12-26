@@ -19,6 +19,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import KpiCard from "./KpiCard.vue";
 import KidScopeFilter from "./KidScopeFilter.vue";
 import { dashboardApi } from "../api/dashboard";
+import { useLatestRequest } from "../lib/useLatestRequest";
 import { deltaPercent } from "../lib/date";
 import { avgPagesPerExam } from "../lib/format";
 import type { IconName } from "./Icon.vue";
@@ -41,16 +42,20 @@ const counts = ref<ScopeCounts | null>(null);
 const loading = ref(true);
 const error = ref("");
 
+const startRequest = useLatestRequest();
 async function load(): Promise<void> {
+  const current = startRequest();
   error.value = "";
   loading.value = true;
   try {
-    counts.value = await dashboardApi.scopeCounts(kidId.value ?? undefined);
+    const result = await dashboardApi.scopeCounts(kidId.value ?? undefined);
+    if (current()) counts.value = result;
   } catch (e) {
+    if (!current()) return;
     error.value = e instanceof Error ? e.message : String(e);
     counts.value = null;
   } finally {
-    loading.value = false;
+    if (current()) loading.value = false;
   }
 }
 

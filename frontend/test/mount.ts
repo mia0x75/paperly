@@ -162,7 +162,7 @@ function stubFetch(
     requests.push(url);
     const file = raw instanceof FormData ? raw.get("file") : null;
     calls.push({ method, url, body: reqBody, form, file: file && typeof file !== "string" ? file as File : undefined });
-    for (const [key, responseBody] of Object.entries(responses)) {
+    for (const [key, response] of Object.entries(responses)) {
       // The key may be written as "POST /api/kids" to constrain the method (when
       // one path has different GET/POST responses); a bare path substring key
       // (method-agnostic) is also supported.
@@ -172,6 +172,7 @@ function stubFetch(
       } else if (!url.includes(key)) {
         continue;
       }
+      const responseBody = response instanceof Promise ? await response : response;
       const payload =
         responseBody && typeof responseBody === "object" && "code" in responseBody
           ? responseBody

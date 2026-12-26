@@ -86,6 +86,7 @@ import Icon from "../components/Icon.vue";
 import StatusBadge from "../components/StatusBadge.vue";
 import Table, { type TableColumn } from "../components/Table.vue";
 import { dashboardApi } from "../api/dashboard";
+import { useLatestRequest } from "../lib/useLatestRequest";
 import { metricsApi } from "../api/metrics";
 import { useKidStore } from "../stores/kid";
 import type { Dashboard, KidPersistence, MetricsSummary } from "../api/types";
@@ -166,7 +167,9 @@ function onTrendDays(days: 7 | 30): void {
   trendDays.value = days;
 }
 
+const startRequest = useLatestRequest();
 async function load(): Promise<void> {
+  const current = startRequest();
   error.value = "";
   // No kid selected: the backend requires kid_id, so skip (would only 400).
   if (selectedId.value === null) {
@@ -175,29 +178,25 @@ async function load(): Promise<void> {
     return;
   }
   try {
-    dashboard.value = await dashboardApi.byKid(selectedId.value, trendDays.value);
+    const result = await dashboardApi.byKid(selectedId.value, trendDays.value);
+    if (!current()) return;
+    dashboard.value = result;
+    allKids.value = null;
   } catch (e) {
+    if (!current()) return;
     error.value = e instanceof Error ? e.message : String(e);
     dashboard.value = null;
+    return;
   }
-  void loadPersistence();
-}
-
-/**
- * loadPersistence: parent ROW2 multi-kid persistence (independent of byKid).
- *
- * Failures deliberately don't error: an older backend may lack the endpoint, and
- * falling back to single-kid beats turning the page red. Empty array likewise
- * counts as not loaded.
- */
-async function loadPersistence(): Promise<void> {
+  // An unavailable multi-kid series falls back to the current single-kid line.
   try {
     const items = await dashboardApi.persistence(trendDays.value);
+    if (!current()) return;
     // Array.isArray guards the shape: an older backend may return something unrecognized;
     // never feed malformed values to the chart.
     allKids.value = Array.isArray(items) && items.length > 0 ? items : null;
   } catch {
-    allKids.value = null;
+    if (current()) allKids.value = null;
   }
 }
 

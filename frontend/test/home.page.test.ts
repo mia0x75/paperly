@@ -15,6 +15,7 @@ import { clickButton } from "./controls";
 import HomePage from "../src/pages/HomePage.vue";
 import { useKidStore } from "../src/stores/kid";
 import { kidApi } from "../src/api/kid";
+import { Chart } from "chart.js";
 
 /**
  * Response data shaped like the backend GET /api/dashboard (single-scope counts).
@@ -180,6 +181,50 @@ const PERSISTENCE = {
 const suite: TestSuite = {
   name: "HomePage（家长 Dashboard）",
   cases: [
+    ["四个卡片切换学生后忽略先发后到的响应", async () => {
+      const old = Promise.withResolvers<void>();
+      const r = await mountPage(HomePage, { responses: {
+        "/api/dashboard/counts?kid_id=8": old.promise.then(() => SCOPE_COUNTS_KID8),
+        "/api/dashboard/distribution?kid_id=8": old.promise.then(() => ({ items: [] })),
+        "/api/exams?limit=10&kid_id=8": old.promise.then(() => PAPERS),
+        "/api/subjects?kid_id=8": old.promise.then(() => [{ name: "旧科目" }]),
+        "/api/subjects?kid_id=7": [{ name: "新科目" }],
+        ...responses(KIDS_TWO, DASHBOARD, METRICS, PAPERS_NONEMPTY),
+      } });
+      const cards = ["section.grid > :first-child", '[data-testid="distribution-card"]',
+        '[data-testid="exam-table-card"]', '[data-testid="radar-card"]'].map(selector => r.doc.querySelector(selector)!);
+      for (const id of [8, 7]) {
+        for (const card of cards) {
+          card.querySelector("button")!.click();
+          await flush();
+          (card.querySelector(`[data-scope-id="${id}"]`) as unknown as HTMLElement).click();
+          await flush();
+        }
+      }
+      old.resolve();
+      await flush();
+      assertEqual(r.requests.filter(u => u.includes("kid_id=8")).length, 4, "四张卡分别发起请求");
+      assertIncludes(cards[0]!.textContent, "120", "保留最新计数");
+      assertNotIncludes(cards[1]!.textContent, "暂无归档数据", "保留最新分布");
+      assertIncludes(cards[2]!.textContent, "10月-月考", "保留最新试卷");
+      const canvas = cards[3]!.querySelector("canvas")!;
+      assertEqual(Chart.getChart(canvas as unknown as HTMLCanvasElement)?.data.labels?.[0], "新科目", "雷达轴");
+    }],
+    ["家长切回30天后忽略迟到的7天多孩趋势", async () => {
+      const old = Promise.withResolvers<unknown>();
+      const r = await mountPage(HomePage, { responses: {
+        "/api/dashboard/persistence?trend_days=7": old.promise,
+        "/api/dashboard/persistence?trend_days=30": PERSISTENCE,
+        ...responses(),
+      } });
+      clickButton(r.doc, "7d");
+      await flush();
+      clickButton(r.doc, "30d");
+      await flush();
+      old.resolve({ items: [] });
+      await flush();
+      assertIncludes(r.text, "上传坚持度", "保留30天趋势");
+    }],
     ["显式刷新后旧列表、旧错误都不能覆盖最新选择", async () => {
       await mountPage(HomePage, { responses: responses() });
       const store = useKidStore();

@@ -35,6 +35,7 @@ import EmptyState from "../components/EmptyState.vue";
 import ErrorState from "../components/ErrorState.vue";
 import { authApi } from "../api/auth";
 import { dashboardApi } from "../api/dashboard";
+import { useLatestRequest } from "../lib/useLatestRequest";
 import { useKidSessionStore } from "../stores/kidSession";
 import { KID_STATUS, type Dashboard } from "../api/types";
 
@@ -68,10 +69,13 @@ function onTrendDays(days: 7 | 30): void {
   void reload();
 }
 
+const startRequest = useLatestRequest();
 async function reload(): Promise<void> {
+  const current = startRequest();
   error.value = "";
   try {
     const me = await authApi.meKid();
+    if (!current()) return;
     // Name/kid_id/grade all come from one /api/me call, stored in session so top bar /
     // list / create stay in sync.
     kidSession.setKidName(me.name ?? "");
@@ -79,8 +83,10 @@ async function reload(): Promise<void> {
     kidSession.setGrade(me.grade ?? 0);
     kidSession.setTrack(me.track ?? 0);
     graduated.value = me.status === KID_STATUS.GRADUATED;
-    dashboard.value = graduated.value ? null : await dashboardApi.kidOverview(trendDays.value);
+    const result = graduated.value ? null : await dashboardApi.kidOverview(trendDays.value);
+    if (current()) dashboard.value = result;
   } catch (e) {
+    if (!current()) return;
     error.value = e instanceof Error ? e.message : String(e);
     dashboard.value = null;
   }

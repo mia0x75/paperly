@@ -21,6 +21,7 @@ import { storeToRefs } from "pinia";
 import KidScopeFilter from "./KidScopeFilter.vue";
 import SubjectDonut from "./SubjectDonut.vue";
 import { dashboardApi } from "../api/dashboard";
+import { useLatestRequest } from "../lib/useLatestRequest";
 import { useKidStore } from "../stores/kid";
 import { KID_STATUS, type SubjectShare } from "../api/types";
 
@@ -40,12 +41,16 @@ const kidId = ref<number | null>(null);
 const items = ref<SubjectShare[]>([]);
 const error = ref("");
 
+const startRequest = useLatestRequest();
 async function load(): Promise<void> {
+  const current = startRequest();
   error.value = "";
   try {
     // The contract guarantees an array; fall back to [] (test stubs may return undefined).
-    items.value = (await dashboardApi.distribution(kidId.value ?? undefined)) ?? [];
+    const result = await dashboardApi.distribution(kidId.value ?? undefined);
+    if (current()) items.value = result ?? [];
   } catch (e) {
+    if (!current()) return;
     error.value = e instanceof Error ? e.message : String(e);
     items.value = [];
   }
