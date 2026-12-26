@@ -12,6 +12,7 @@ import (
 
 // SubjectService holds the business logic for the subject dictionary.
 type SubjectService struct {
+	txm  domain.TxManager
 	repo domain.SubjectRepository
 	// kidRepo validates a kid's existence; kidSubRepo reads the per-kid kid_subjects.
 	// Both are optional: the dictionary-only endpoints (settings page) construct the
@@ -99,20 +100,36 @@ func (s *SubjectService) ListForKid(ctx context.Context, kidID int64) ([]*domain
 	return s.repo.ListByIDs(ctx, ids)
 }
 
-// Create adds a parent-created subject and returns the persisted entity.
-//
-// Returns the entity rather than just the id: name is trimmed here (leading/trailing
-// whitespace removed), and returning only the id would make the handler echo the
-// untrimmed request text, showing the parent a name with a trailing space.
+// WithTxManager serializes code allocation and insertion on the SQLite write pool.
+func (s *SubjectService) WithTxManager(txm domain.TxManager) *SubjectService {
+	s.txm = txm
+	return s
+}
+
 func (s *SubjectService) Create(ctx context.Context, name string) (*domain.Subject, error) {
 	trimmed, err := validateSubjectName(name)
 	if err != nil {
 		return nil, err
 	}
 
+	if s.txm == nil {
+		return createSubject(ctx, s.repo, trimmed, true)
+	}
+	var created *domain.Subject
+	err = s.txm.WithinTx(ctx, func(tx domain.Tx) error {
+		created, err = createSubject(ctx, s.repo.WithTx(tx), trimmed, true)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return created, nil
+}
+
+func createSubject(ctx context.Context, repo domain.SubjectRepository, trimmed string, retry bool) (*domain.Subject, error) {
 	// Duplicate names are rejected in the service layer: code and name could both
 	// collide in the DB, and showing parents a raw "UNIQUE constraint failed" is useless.
-	existing, err := s.repo.List(ctx)
+	existing, err := repo.List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list subjects before insert: %w", err)
 	}
@@ -134,7 +151,10 @@ func (s *SubjectService) Create(ctx context.Context, name string) (*domain.Subje
 	created := &domain.Subject{
 		Code: code, Name: trimmed, SortOrder: order + 1, GradeMask: domain.MaskAll,
 	}
-	id, err := s.repo.Insert(ctx, created)
+	id, err := repo.Insert(ctx, created)
+	if retry && errors.Is(err, domain.ErrInvalidInput) {
+		return createSubject(ctx, repo, trimmed, false)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("create subject: %w", err)
 	}

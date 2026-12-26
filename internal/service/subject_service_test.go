@@ -3,12 +3,35 @@ package service
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"paperly/internal/domain"
+	"paperly/internal/repository"
 )
+
+func TestConcurrentSubjectCodes(t *testing.T) {
+	ctx := t.Context()
+	db, err := repository.Open(ctx, filepath.Join(t.TempDir(), "paperly.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	svc := NewSubjectService(repository.NewSubjectRepoSQLite(db)).WithTxManager(db)
+	codes := make(chan string, 2)
+	for _, name := range []string{"MathClub", "mathclub"} {
+		go func() {
+			sub, err := svc.Create(ctx, name)
+			if err != nil {
+				t.Error(err)
+				codes <- ""
+				return
+			}
+			codes <- sub.Code
+		}()
+	}
+	require.ElementsMatch(t, []string{"mathclub", "mathclub_2"}, []string{<-codes, <-codes})
+}
 
 // newDeleteSubjectEnv builds a subject service backed by a fake repo with one
 // user-created subject and configurable reference counts.

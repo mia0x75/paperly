@@ -185,7 +185,7 @@ func main() {
 	// kid_subjects whitelist in one transaction (db implements domain.TxManager).
 	kidSvc := service.NewKidService(kidRepo, db, subjectRepo, kidSubjectRepo)
 	kidHandler := api.NewKidHandler(kidSvc)
-	subjectSvc := service.NewSubjectServiceWithKids(subjectRepo, kidRepo, kidSubjectRepo)
+	subjectSvc := service.NewSubjectServiceWithKids(subjectRepo, kidRepo, kidSubjectRepo).WithTxManager(db)
 	subjectHandler := api.NewSubjectHandler(subjectSvc)
 	kidSubjectSvc := service.NewKidSubjectService(kidRepo, subjectRepo, kidSubjectRepo, db)
 	kidSubjectHandler := api.NewKidSubjectHandler(kidSubjectSvc)
