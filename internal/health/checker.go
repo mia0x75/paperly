@@ -5,10 +5,10 @@
 // operators. Therefore each check answers a concrete question rather than "run
 // SELECT 1".
 //
-// There are 7 checks:
+// Active checks:
 //
 //	database / schema_version / last_backup /
-//	filesystem / recent_window_fail / concurrency / maintenance_cursor
+//	filesystem / maintenance_cursor
 //
 // maintenance_cursor answers the kind of silent failure where "everything else is
 // green but the data is still wrong"—undetectable unless checked.
@@ -44,9 +44,6 @@ const (
 	// WarnRecentWindowFail: warn if recent_window parse failures in the last 7
 	// days exceed this count (the AC1 example says >20).
 	WarnRecentWindowFail = 20
-	// WarnWriteQueueWaitMS: warn if the write queue's longest wait exceeds this
-	// many milliseconds.
-	WarnWriteQueueWaitMS = 1000
 	// RecentWindowDays is the metric statistics window (last 7 days).
 	RecentWindowDays = 7
 )
@@ -112,7 +109,6 @@ func (s *Service) Check(ctx context.Context) *Report {
 		s.checkSchemaVersion(ctx),
 		s.checkLastBackup(ctx),
 		s.checkFilesystem(),
-		s.checkConcurrency(ctx),
 		s.checkMaintenanceCursor(ctx),
 	}
 
@@ -237,32 +233,6 @@ func (s *Service) checkRecentWindow(ctx context.Context) Check {
 		return warn(key, title, value, fmt.Sprintf("超过 %d 次，近期表现权重可能失真，建议执行全量重算", WarnRecentWindowFail))
 	}
 	return ok(key, title, value, "无异常")
-}
-
-// checkConcurrency check 9: three-chain concurrency conflict.
-func (s *Service) checkConcurrency(ctx context.Context) Check {
-	const key, title = "concurrency", "并发冲突"
-	rollbacks, err := s.metrics.SumSince(ctx, domain.MetricWriteConflictRollback, RecentWindowDays)
-	if err != nil {
-		return fail(key, title, "unknown", "failed to read concurrency metrics: "+err.Error())
-	}
-	waitMS, err := s.metrics.MaxSince(ctx, domain.MetricWriteQueueMaxWaitMS, RecentWindowDays)
-	if err != nil {
-		return fail(key, title, "unknown", "failed to read concurrency metrics: "+err.Error())
-	}
-	interrupted, err := s.metrics.SumSince(ctx, domain.MetricMaintenanceInterrupted, RecentWindowDays)
-	if err != nil {
-		return fail(key, title, "unknown", "failed to read concurrency metrics: "+err.Error())
-	}
-	value := fmt.Sprintf("回滚 %d 次 / 最长排队 %dms / 维护被打断 %d 次", rollbacks, waitMS, interrupted)
-	detail := fmt.Sprintf("近 %d 天统计", RecentWindowDays)
-	if waitMS > WarnWriteQueueWaitMS {
-		return warn(key, title, value, detail+fmt.Sprintf("；排队超过 %dms，写队列可能成为瓶颈", WarnWriteQueueWaitMS))
-	}
-	if rollbacks > 0 {
-		return warn(key, title, value, detail+"；存在写版本冲突，建议检查是否有多进程同时写入")
-	}
-	return ok(key, title, value, detail)
 }
 
 // checkMaintenanceCursor check 10: daily maintenance cursor.

@@ -195,10 +195,11 @@ func TestAdminHealth(t *testing.T) {
 	data := resp["data"].(map[string]any)
 	require.Equal(t, string(health.StatusWarn), data["status"], "no backup in this case -> warning")
 	checks := data["checks"].([]any)
-	require.Len(t, checks, 6)
+	require.Len(t, checks, 5)
 	for _, raw := range checks {
 		c := raw.(map[string]any)
 		require.NotEmpty(t, c["key"])
+		require.NotEqual(t, "concurrency", c["key"], "未采集并发指标时不应报告零冲突")
 		require.NotEmpty(t, c["title"])
 		require.Contains(t, []any{"ok", "warn", "error"}, c["status"])
 	}

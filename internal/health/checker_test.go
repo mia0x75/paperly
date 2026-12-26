@@ -40,10 +40,9 @@ func (f *fakeOpsRepo) SchemaDisplayTag(context.Context) (string, error) {
 	return f.tag, f.tagErr
 }
 
-// fakeMetricRepo provides Sum/Max/Latest aggregation.
+// fakeMetricRepo provides Sum/Latest aggregation.
 type fakeMetricRepo struct {
 	sums   map[string]int
-	maxs   map[string]int
 	latest map[string]time.Time
 	found  map[string]bool
 	err    error
@@ -52,7 +51,6 @@ type fakeMetricRepo struct {
 func newFakeMetricRepo() *fakeMetricRepo {
 	return &fakeMetricRepo{
 		sums:   map[string]int{},
-		maxs:   map[string]int{},
 		latest: map[string]time.Time{},
 		found:  map[string]bool{},
 	}
@@ -73,12 +71,7 @@ func (f *fakeMetricRepo) SumSince(_ context.Context, name string, _ int) (int, e
 	}
 	return f.sums[name], nil
 }
-func (f *fakeMetricRepo) MaxSince(_ context.Context, name string, _ int) (int, error) {
-	if f.err != nil {
-		return 0, f.err
-	}
-	return f.maxs[name], nil
-}
+func (f *fakeMetricRepo) MaxSince(context.Context, string, int) (int, error) { return 0, f.err }
 func (f *fakeMetricRepo) LatestAt(_ context.Context, name string) (time.Time, bool, error) {
 	if f.err != nil {
 		return time.Time{}, false, f.err
@@ -141,7 +134,7 @@ func TestHealthAllGreen(t *testing.T) {
 	svc, _, _, _, _ := newHealthy(t)
 	r := svc.Check(context.Background())
 	require.Equal(t, StatusOK, r.Status, "全绿应为 ok；异常项: %+v", r.Checks)
-	require.Len(t, r.Checks, 6, "6 项体检")
+	require.Len(t, r.Checks, 5)
 	require.NotEmpty(t, r.Summary)
 }
 
@@ -154,7 +147,7 @@ func TestHealthCoversRequiredItems(t *testing.T) {
 	}
 	for _, k := range []string{
 		"database", "schema_version", "last_backup",
-		"filesystem", "concurrency", "maintenance_cursor",
+		"filesystem", "maintenance_cursor",
 	} {
 		require.True(t, keys[k], "缺少体检项 %s", k)
 	}
@@ -210,18 +203,6 @@ func TestHealthLastBackupStaleAndNever(t *testing.T) {
 	require.Equal(t, "从未备份", c.Value)
 }
 
-func TestHealthConcurrency(t *testing.T) {
-	svc, _, met, _, _ := newHealthy(t)
-	met.sums[domain.MetricWriteConflictRollback] = 3
-	met.maxs[domain.MetricWriteQueueMaxWaitMS] = 2500
-	met.sums[domain.MetricMaintenanceInterrupted] = 1
-	c := find(svc.Check(context.Background()), "concurrency")
-	require.Equal(t, StatusWarn, c.Status)
-	require.Contains(t, c.Value, "3")
-	require.Contains(t, c.Value, "2500ms")
-	require.Contains(t, c.Detail, "瓶颈")
-}
-
 func TestHealthMaintenanceCursorErrors(t *testing.T) {
 	svc, _, _, cur, _ := newHealthy(t)
 	cur.c.LastStatus = domain.CursorStatusFailed
@@ -256,7 +237,6 @@ func TestHealthMetricReadErrorDegrades(t *testing.T) {
 	// their conclusions
 	require.Equal(t, StatusError, r.Status)
 	require.Equal(t, StatusError, find(r, "last_backup").Status)
-	require.Equal(t, StatusError, find(r, "concurrency").Status)
 	// Unaffected items stay ok
 	require.Equal(t, StatusOK, find(r, "schema_version").Status)
 	require.Equal(t, StatusOK, find(r, "database").Status)

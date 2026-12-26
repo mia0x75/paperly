@@ -50,12 +50,6 @@ const (
 	MetricBackupSuccess = "backup_success"
 	// failed backups.
 	MetricBackupFail = "backup_fail"
-	// three-chain write version-conflict rollbacks.
-	MetricWriteConflictRollback = "write_conflict_rollback"
-	// max write-queue wait in ms (day's max; read via MaxSince).
-	MetricWriteQueueMaxWaitMS = "write_queue_max_wait_ms"
-	// daily maintenance interrupted by ingestion.
-	MetricMaintenanceInterrupted = "maintenance_interrupted"
 )
 
 // DatabaseStatsRepository is the narrow query interface the home "database" card needs.

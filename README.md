@@ -30,7 +30,7 @@ KPI 概览、上传坚持度趋势（支持 7 天 / 30 天切换、多孩对比�
 
 ### 系统运行监控
 
-数据库完整性、Schema 版本、最近备份、文件系统、并发冲突、每日维护游标。
+数据库完整性、Schema 版本、最近备份、文件系统、每日维护游标。当前未采集写冲突回滚次数、写队列等待时间和维护中断次数，健康报告不展示这些指标。
 
 ![系统运行监控](https://raw.githubusercontent.com/mia0x75/paperly/main/screenshots/screenshot-3-health.png)
 
