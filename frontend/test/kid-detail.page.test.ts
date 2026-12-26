@@ -115,8 +115,10 @@ const suite: TestSuite = {
       await flush();
       const fields = () => r.doc.querySelectorAll('input[type="text"]:disabled, [role="combobox"]:disabled').length;
       assertEqual(fields(), 3, "锁定姓名、年级和性别");
-      pending.resolve(STUDENT);
+      pending.resolve({ ...STUDENT, name: "小明同学" });
       await flush();
+      assertIncludes(r.text, "小明同学", "展示服务端保存结果");
+      assertEqual(r.calls.filter(c => c.method === "GET" && c.url.endsWith("/kids/7")).length, 1, "只在进入页面时读详情");
       assertEqual(fields(), 0, "恢复编辑");
     }],
 

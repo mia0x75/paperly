@@ -216,6 +216,13 @@ const infoRows = computed(() => {
   ];
 });
 
+function showKid(s: KidDetail): void {
+  kid.value = s;
+  form.name = s.name;
+  form.grade = s.grade;
+  form.gender = s.gender ?? -1;
+}
+
 async function load(): Promise<void> {
   if (!Number.isFinite(id) || id <= 0) {
     error.value = "无效的学生 ID";
@@ -224,11 +231,7 @@ async function load(): Promise<void> {
   loading.value = true;
   error.value = "";
   try {
-    const s = await kidApi.get(id);
-    kid.value = s;
-    form.name = s.name;
-    form.grade = s.grade;
-    form.gender = s.gender ?? -1;
+    showKid(await kidApi.get(id));
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -274,8 +277,7 @@ async function save(): Promise<void> {
       }
     }
     pendingUpdate.value = null;
-    await kidApi.update(kid.value, req);
-    await load();
+    showKid(await kidApi.update(kid.value, req));
     await kidStore.fetchList();
     saved.value = true;
   } catch (e) {
