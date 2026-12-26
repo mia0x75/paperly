@@ -149,7 +149,7 @@ const items = ref<EditItem[]>(
 /** New-page key sequence (uniqueness only; final_order indexes are re-numbered at save). */
 let newSeq = 0;
 /** Order snapshot at open, for the "changed?" check. */
-const initialKeys = items.value.map((it) => it.key);
+const originalOrder = props.pages.map((p) => p.id);
 onBeforeUnmount(() => items.value.forEach((it) => it.previewUrl && URL.revokeObjectURL(it.previewUrl)));
 
 const picker = ref<HTMLInputElement | null>(null);
@@ -278,13 +278,13 @@ function buildPlan(): { payload: PageOpsPayload; files: File[] } | null {
     files.push(it.file);
   }
   if (finalOrder.length === 0 || finalOrder.length > MAX_EXAM_PAGES) return null;
-  return { payload: { delete_page_ids: deletePageIds, final_order: finalOrder }, files };
+  return { payload: { original_order: originalOrder, delete_page_ids: deletePageIds, final_order: finalOrder }, files };
 }
 
 const changed = computed(() => {
   const kept = keptItems.value;
-  if (kept.length !== initialKeys.length) return true;
-  return kept.some((it, i) => it.key !== initialKeys[i]);
+  if (kept.length !== originalOrder.length) return true;
+  return kept.some((it, i) => it.pageId !== originalOrder[i]);
 });
 
 const canSave = computed(() => !props.saving && buildPlan() !== null && changed.value);

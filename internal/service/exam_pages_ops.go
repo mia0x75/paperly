@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,7 +30,8 @@ const maxPagesAfterOps = MaxUploadPages
 // PagesOpsReq is the input for one "reorder pages" submission (delete, add and
 // reorder may be mixed).
 type PagesOpsReq struct {
-	ExamID int64
+	ExamID        int64
+	OriginalOrder []int64 // Page IDs when editing began; nil for legacy clients.
 	// DeletePageIDs are the ids of pages to delete; may be empty.
 	DeletePageIDs []int64
 	// FinalOrder is the final page order: each entry is the decimal string of an
@@ -71,6 +73,11 @@ func (s *ExamService) PagesOps(ctx context.Context, req PagesOpsReq) (int64, err
 	pages, err := s.pageRepo.ListByExam(ctx, req.ExamID)
 	if err != nil {
 		return 0, fmt.Errorf("list exam pages: %w", err)
+	}
+	if req.OriginalOrder != nil {
+		if !slices.EqualFunc(req.OriginalOrder, pages, func(id int64, p *domain.Page) bool { return id == p.ID }) {
+			return 0, fmt.Errorf("%w: 页序已变更，请刷新后重新编辑", domain.ErrInvalidState)
+		}
 	}
 	plan, err := planPagesOps(req, pages)
 	if err != nil {

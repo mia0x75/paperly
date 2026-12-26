@@ -175,6 +175,7 @@ export interface PageSummary {
  */
 export interface PageOpsPayload {
   delete_page_ids: number[];
+  original_order?: number[];
   final_order: (number | string)[];
 }
 

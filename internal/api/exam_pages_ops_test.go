@@ -66,6 +66,20 @@ func opsJSON(t *testing.T, deletes []int64, finalOrder any) string {
 	return string(raw)
 }
 
+func TestAPIPagesOpsRejectsStaleOrder(t *testing.T) {
+	e, exams, pages, dir := newPagesOpsServer(t)
+	exam, ids := seedPagesOpsExam(t, exams, pages, dir, 3)
+	submit := func(deletes, order []int64) int {
+		raw, err := json.Marshal(map[string]any{"original_order": ids, "delete_page_ids": deletes, "final_order": order})
+		require.NoError(t, err)
+		_, resp := uploadMultipartMulti(t, e, fmt.Sprintf("/api/exams/%d/pages/ops", exam.ID), nil, map[string]string{"operations": string(raw)})
+		return int(resp["code"].(float64))
+	}
+	require.Equal(t, CodeOK, submit(nil, []int64{ids[1], ids[0], ids[2]}))
+	require.Equal(t, CodeInvalidState, submit(ids[2:], ids[:2]))
+	require.Len(t, pages.enqueued, 1)
+}
+
 // TestAPIPagesOpsReorderSuccess covers the happy path: 202, a task_id, the DB order
 // applied in place, and the payload enqueued.
 func TestAPIPagesOpsReorderSuccess(t *testing.T) {

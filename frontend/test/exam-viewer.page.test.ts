@@ -1103,9 +1103,11 @@ const suite: TestSuite = {
       assertEqual(op.method, "POST", "页整理是 POST");
       assert(op.form !== undefined, "multipart 表单");
       const payload = JSON.parse(op.form?.operations ?? "{}") as {
+        original_order: number[];
         delete_page_ids: number[];
         final_order: (number | string)[];
       };
+      assertEqual(JSON.stringify(payload.original_order), "[11,12]", "打开编辑器时的页序");
       assertEqual(
         JSON.stringify(payload.delete_page_ids),
         JSON.stringify([11]),

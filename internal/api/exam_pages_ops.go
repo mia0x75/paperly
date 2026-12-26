@@ -63,6 +63,7 @@ func (h *ExamHandler) PagesOps(c *echo.Context) error {
 
 	taskID, err := h.svc.PagesOps(c.Request().Context(), service.PagesOpsReq{
 		ExamID:        id,
+		OriginalOrder: ops.OriginalOrder,
 		DeletePageIDs: ops.DeletePageIDs,
 		FinalOrder:    ops.FinalOrder,
 		Files:         files,
@@ -79,6 +80,7 @@ func (h *ExamHandler) PagesOps(c *echo.Context) error {
 // page id (normalized internally to a decimal string), string = a "new_N"
 // placeholder page. delete_page_ids is always a number array.
 type pagesOperations struct {
+	OriginalOrder []int64
 	DeletePageIDs []int64
 	FinalOrder    []string
 }
@@ -89,6 +91,7 @@ type pagesOperations struct {
 // here only shape and types are handled.
 func parsePagesOperations(raw string) (*pagesOperations, error) {
 	var in struct {
+		OriginalOrder []int64           `json:"original_order"`
 		DeletePageIDs []int64           `json:"delete_page_ids"`
 		FinalOrder    []json.RawMessage `json:"final_order"`
 	}
@@ -96,6 +99,7 @@ func parsePagesOperations(raw string) (*pagesOperations, error) {
 		return nil, fmt.Errorf("bad operations json: %w", err)
 	}
 	out := &pagesOperations{
+		OriginalOrder: in.OriginalOrder,
 		DeletePageIDs: in.DeletePageIDs,
 		FinalOrder:    make([]string, 0, len(in.FinalOrder)),
 	}
