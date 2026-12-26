@@ -34,6 +34,7 @@ const (
 // Image is the image processing configuration.
 type Image struct {
 	CompressPreset int
+	ReadOnlyEnv    string
 }
 
 type Config struct {
@@ -224,6 +225,7 @@ func applyEnv(cfg *Config) error {
 			return fmt.Errorf("%s: %w", EnvImageCompressPreset, err)
 		}
 		cfg.Image.CompressPreset = n
+		cfg.Image.ReadOnlyEnv = EnvImageCompressPreset
 	}
 	return nil
 }

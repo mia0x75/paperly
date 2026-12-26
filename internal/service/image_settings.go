@@ -17,17 +17,19 @@ import (
 // and reading config.json per page would turn one upload into 50 file I/Os. It is read once into memory at startup;
 // on UI change it writes to disk first and only then updates memory, keeping persisted state and runtime in sync.
 type ImageSettings struct {
-	writeMu    sync.Mutex // Serialize file replacement and publication to readers together.
-	preset     atomic.Int64
-	configPath string
+	writeMu     sync.Mutex // Serialize file replacement and publication to readers together.
+	preset      atomic.Int64
+	configPath  string
+	readOnlyEnv string
 }
 
 // NewImageSettings constructs the image settings; an out-of-range preset falls back to the balanced tier.
-func NewImageSettings(preset int, configPath string) *ImageSettings {
+func NewImageSettings(image config.Image, configPath string) *ImageSettings {
+	preset := image.CompressPreset
 	if config.ValidateImagePreset(preset) != nil {
 		preset = config.DefaultImageCompressPreset
 	}
-	s := &ImageSettings{configPath: configPath}
+	s := &ImageSettings{configPath: configPath, readOnlyEnv: image.ReadOnlyEnv}
 	s.preset.Store(int64(preset))
 	return s
 }
@@ -37,9 +39,9 @@ func (s *ImageSettings) Preset() storage.WebPCompressPreset {
 	return storage.WebPCompressPreset(s.preset.Load())
 }
 
-// GetImageCompressPreset returns the current preset (read by the settings page).
-func (s *ImageSettings) GetImageCompressPreset(context.Context) (int, error) {
-	return int(s.preset.Load()), nil
+// ReadOnlyEnv names the environment variable controlling the preset, if any.
+func (s *ImageSettings) ReadOnlyEnv() string {
+	return s.readOnlyEnv
 }
 
 // SetImageCompressPreset validates → writes back to config.json → updates memory.
@@ -49,6 +51,9 @@ func (s *ImageSettings) GetImageCompressPreset(context.Context) (int, error) {
 func (s *ImageSettings) SetImageCompressPreset(_ context.Context, preset int) error {
 	if err := config.ValidateImagePreset(preset); err != nil {
 		return fmt.Errorf("%w: %v", domain.ErrInvalidInput, err)
+	}
+	if s.readOnlyEnv != "" {
+		return fmt.Errorf("%w: image compression preset is controlled by %s", domain.ErrInvalidState, s.readOnlyEnv)
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()

@@ -99,9 +99,10 @@ export const settingsApi = {
 
 export interface ImageSettings {
   compress_preset: number;
+  read_only_env?: string;
 }
 
-/** Display text for the five compression tiers (backend returns only a number). */
+/** Display text for the five compression tiers. */
 export const WEBP_PRESET_OPTIONS: readonly { value: number; label: string; hint: string }[] = [
   { value: 1, label: "无损保真", hint: "文件最大，画质无损" },
   { value: 2, label: "有损高品质", hint: "文字清晰，体积较大" },

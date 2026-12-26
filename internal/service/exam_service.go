@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"paperly/internal/config"
 	"paperly/internal/domain"
 	"paperly/internal/storage"
 )
@@ -36,7 +37,7 @@ type ExamService struct {
 // service never becomes unusable for lack of config.
 func NewExamService(repo domain.ExamRepository, pageRepo domain.PageRepository, dataDir string, image *ImageSettings) *ExamService {
 	if image == nil {
-		image = NewImageSettings(0, "")
+		image = NewImageSettings(config.Image{}, "")
 	}
 	return &ExamService{repo: repo, pageRepo: pageRepo, dataDir: dataDir, image: image, uploadWriter: make(chan struct{}, 1)}
 }

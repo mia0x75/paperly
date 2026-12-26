@@ -119,7 +119,7 @@ func main() {
 	pageRepo := repository.NewPageRepoSQLite(db).WithNotifier(wake)
 	// Image settings: loaded from disk into memory at startup, zero disk IO on the upload hot path;
 	// UI changes are written back to config.json.
-	imageSettings := service.NewImageSettings(cfgC.Image.CompressPreset, config.DefaultPath())
+	imageSettings := service.NewImageSettings(cfgC.Image, config.DefaultPath())
 	examSvc := service.NewExamService(examRepo, pageRepo, dataDir, imageSettings).WithTxManager(db)
 	// Upload gate: concurrency + queue sized by the host memory tier (protects
 	// low-memory hosts from OOM while leaving high-memory hosts unlimited).

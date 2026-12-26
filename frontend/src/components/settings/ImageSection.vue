@@ -13,12 +13,15 @@
     <ErrorState v-if="error !== ''" :message="error" retry-label="重试" @retry="load" />
 
     <template v-else>
+      <p v-if="readOnlyEnv" class="text-muted-foreground m-0 text-sm break-all">
+        当前档位由环境变量 {{ readOnlyEnv }} 指定，只能查看。如需在此修改，请移除该变量并重启服务。
+      </p>
       <div class="flex flex-col gap-2">
         <label
           v-for="opt in WEBP_PRESET_OPTIONS"
           :key="opt.value"
-          class="hover:bg-accent/50 flex cursor-pointer items-center gap-3 rounded-lg border p-3 transition-all duration-150 ease-out"
-          :class="preset === opt.value && 'border-primary/60 bg-accent/40'"
+          class="flex items-center gap-3 rounded-lg border p-3 transition-all duration-150 ease-out"
+          :class="[!disabled && 'hover:bg-accent/50 cursor-pointer', preset === opt.value && 'border-primary/60 bg-accent/40']"
         >
           <input
             type="radio"
@@ -26,7 +29,7 @@
             class="accent-primary size-4"
             :value="opt.value"
             :checked="preset === opt.value"
-            :disabled="saving"
+            :disabled="disabled"
             @change="save(opt.value)"
           />
           <span class="flex flex-col">
@@ -41,20 +44,16 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import Button from "../ui/Button.vue";
 import ErrorState from "../ErrorState.vue";
 import { settingsApi, WEBP_PRESET_OPTIONS } from "../../api/settings";
 
-/**
- * ImageSection — the "image compression" section of the settings page.
- *
- * The backend only carries the compress_preset number; tier copy lives on the front end
- * (WEBP_PRESET_OPTIONS) so descriptions aren't written twice and drift.
- */
 const preset = ref(3);
+const readOnlyEnv = ref("");
 const loading = ref(false);
 const saving = ref(false);
+const disabled = computed(() => loading.value || saving.value || !!readOnlyEnv.value);
 const saved = ref(false);
 const error = ref("");
 
@@ -65,6 +64,7 @@ async function load(): Promise<void> {
   try {
     const res = await settingsApi.imageSettings();
     preset.value = res.compress_preset;
+    readOnlyEnv.value = res.read_only_env ?? "";
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {

@@ -35,8 +35,8 @@
 | 9  | POST   | `/api/kids/:id/access_code/reset`        | 重置邀请码 |
 | 10 | POST   | `/api/kids/:id/pin/reset`                | 重置孩子 PIN |
 | 11 | POST   | `/api/kids/:id/restore`                  | 恢复孩子 |
-| 12 | GET    | `/api/settings/image`                    | 图片压缩设置 |
-| 13 | PUT    | `/api/settings/image`                    | 图片压缩设置 |
+| 12 | GET    | `/api/settings/image`                    | 图片压缩设置；环境变量生效时返回 `read_only_env: "PAPERLY_IMAGE_COMPRESS_PRESET"` |
+| 13 | PUT    | `/api/settings/image`                    | 保存图片压缩设置；环境变量生效时返回 409，不写配置文件 |
 | 14 | GET    | `/api/tasks`                             | 任务列表 |
 | 15 | GET    | `/api/tasks/:id`                         | 任务详情 |
 | 16 | POST   | `/api/tasks/:id/retry`                   | 重试任务 |

@@ -32,11 +32,7 @@ func (h *ImageSettingsHandler) RegisterRoutes(g *echo.Group) {
 
 // Get handles GET /api/settings/image.
 func (h *ImageSettingsHandler) Get(c *echo.Context) error {
-	preset, err := h.svc.GetImageCompressPreset(c.Request().Context())
-	if err != nil {
-		return fail(c, CodeInternal, "failed to read image settings", err.Error())
-	}
-	return ok(c, dto.NewImageSettings(preset))
+	return ok(c, dto.ImageSettings{CompressPreset: int(h.svc.Preset()), ReadOnlyEnv: h.svc.ReadOnlyEnv()})
 }
 
 // updateImageSettingsReq is the PUT request body.
@@ -51,10 +47,13 @@ func (h *ImageSettingsHandler) Update(c *echo.Context) error {
 		return fail(c, CodeInvalidBody, "invalid request body", err.Error())
 	}
 	if err := h.svc.SetImageCompressPreset(c.Request().Context(), req.CompressPreset); err != nil {
+		if errors.Is(err, domain.ErrInvalidState) {
+			return fail(c, CodeConflict, err.Error(), "")
+		}
 		if errors.Is(err, domain.ErrInvalidInput) {
 			return fail(c, CodeInvalidInput, err.Error(), "")
 		}
 		return fail(c, CodeInternal, "failed to save image settings", err.Error())
 	}
-	return ok(c, dto.NewImageSettings(req.CompressPreset))
+	return ok(c, dto.ImageSettings{CompressPreset: req.CompressPreset})
 }

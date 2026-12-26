@@ -667,6 +667,18 @@ const suite: TestSuite = {
       assertEqual((checked[0] as unknown as { value: string }).value, "3", "回显接口档位 3");
     }],
 
+    ["环境变量指定压缩档位时显示来源并禁用全部选项", async () => {
+      const env = "PAPERLY_IMAGE_COMPRESS_PRESET";
+      const r = await mountPage(ImageSettingsPage, {
+        path: "/image",
+        responses: { "/api/settings/image": { compress_preset: 4, read_only_env: env } },
+      });
+      await flush();
+      assertIncludes(r.text, env, "显示只读来源");
+      assertEqual(r.doc.querySelectorAll('input[name="webp-preset"][disabled]').length, 5, "五档均只读");
+      assert(r.doc.querySelector('input[value="4"]:checked') !== null, "回显环境变量指定的档位");
+    }],
+
     ["切换压缩档位 PUT /api/settings/image", async () => {
       const r = await image();
       const radio5 = r.doc.querySelector('input[name="webp-preset"][value="5"]');

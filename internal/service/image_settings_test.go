@@ -16,18 +16,19 @@ import (
 
 func TestImageSettingsDefaultAndClamp(t *testing.T) {
 	// An out-of-range initial value falls back to the default tier.
-	s := NewImageSettings(99, "")
+	s := NewImageSettings(config.Image{CompressPreset: 99}, "")
 	require.Equal(t, storage.WebPCompressPreset(config.DefaultImageCompressPreset), s.Preset())
 
 	// A valid value is kept as-is.
-	s = NewImageSettings(5, "")
+	s = NewImageSettings(config.Image{CompressPreset: 5}, "")
 	require.Equal(t, storage.WebPLossyExtreme, s.Preset())
 }
 
 func TestImageSettingsSetPersists(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "config.json")
-	s := NewImageSettings(3, path)
+	t.Setenv(config.EnvImageCompressPreset, " ")
+	s := NewImageSettings(config.Image{CompressPreset: 3}, path)
 
 	require.NoError(t, s.SetImageCompressPreset(ctx, 4))
 	require.Equal(t, storage.WebPLossyCompact, s.Preset())
@@ -42,13 +43,14 @@ func TestImageSettingsSetPersists(t *testing.T) {
 	cfg, err := config.Load()
 	require.NoError(t, err)
 	require.Equal(t, 4, cfg.Image.CompressPreset)
+	require.Empty(t, cfg.Image.ReadOnlyEnv)
 }
 
 func TestImageSettingsConcurrentSet(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	t.Setenv(config.EnvConfigPath, path)
 	t.Setenv(config.EnvImageCompressPreset, "")
-	s := NewImageSettings(3, path)
+	s := NewImageSettings(config.Image{CompressPreset: 3}, path)
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	for i := range 32 {
@@ -67,22 +69,21 @@ func TestImageSettingsConcurrentSet(t *testing.T) {
 }
 
 func TestImageSettingsSetRejectsBadValue(t *testing.T) {
-	s := NewImageSettings(3, filepath.Join(t.TempDir(), "config.json"))
+	s := NewImageSettings(config.Image{CompressPreset: 3}, filepath.Join(t.TempDir(), "config.json"))
 	err := s.SetImageCompressPreset(context.Background(), 0)
 	require.ErrorIs(t, err, domain.ErrInvalidInput)
 	require.Equal(t, storage.WebPLossyBalanced, s.Preset(), "非法值不应改动内存档位")
 }
 
 func TestImageSettingsSetFailsWithoutPath(t *testing.T) {
-	s := NewImageSettings(3, "")
+	s := NewImageSettings(config.Image{CompressPreset: 3}, "")
 	err := s.SetImageCompressPreset(context.Background(), 5)
 	require.Error(t, err)
 	require.Equal(t, storage.WebPLossyBalanced, s.Preset(), "写盘失败不应改动内存档位")
 }
 
 func TestImageSettingsGet(t *testing.T) {
-	s := NewImageSettings(2, "")
-	got, err := s.GetImageCompressPreset(context.Background())
-	require.NoError(t, err)
-	require.Equal(t, 2, got)
+	s := NewImageSettings(config.Image{CompressPreset: 2}, "")
+	require.EqualValues(t, 2, s.Preset())
+	require.Empty(t, s.ReadOnlyEnv())
 }
