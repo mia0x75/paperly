@@ -62,6 +62,40 @@ func TestOpsRepoCursorGetUpsertList(t *testing.T) {
 	require.Equal(t, domain.CursorStatusRunning, list[0].LastStatus)
 }
 
+func TestCursorNormalizesWritesAndReadsLegacyZones(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t)
+	repo := NewMaintenanceCursorRepoSQLite(db)
+
+	zone := time.FixedZone("+0545", 5*3600+45*60)
+	runAt := time.Date(2026, 12, 25, 10, 0, 0, 0, zone)
+	require.NoError(t, repo.Upsert(ctx, &domain.MaintenanceCursor{
+		TaskName: "utc", LastRunAt: &runAt, LastStatus: domain.CursorStatusRunning,
+	}))
+	var stored string
+	require.NoError(t, db.Read().GetContext(ctx, &stored, `SELECT CAST(last_run_at AS TEXT) FROM cursors WHERE task_name='utc'`))
+	require.Equal(t, "2026-12-25 04:15:00", stored)
+
+	got, err := repo.Get(ctx, "utc")
+	require.NoError(t, err)
+	require.NotNil(t, got.LastRunAt)
+	require.True(t, got.LastRunAt.Equal(runAt), "round trip must keep the same instant")
+
+	legacy := "2026-12-25 10:00:00 +0545 +0545 m=+0.123456789"
+	_, err = db.Write().ExecContext(ctx, `
+INSERT INTO cursors (task_name, last_id, last_run_at, last_status, updated_at)
+VALUES ('legacy', 0, ?, 2, '2026-12-25 04:15:00')`, legacy)
+	require.NoError(t, err)
+	got, err = repo.Get(ctx, "legacy")
+	require.NoError(t, err)
+	require.NotNil(t, got.LastRunAt)
+	require.True(t, got.LastRunAt.Equal(runAt))
+	list, err := repo.List(ctx)
+	require.NoError(t, err)
+	require.Len(t, list, 2)
+	require.True(t, list[0].LastRunAt.Equal(runAt))
+}
+
 func TestOpsRepoVacuumIntoAndIntegrity(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)

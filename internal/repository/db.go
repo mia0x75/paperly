@@ -313,16 +313,22 @@ func (d *DB) backupBeforeGradeYear(ctx context.Context) error {
 }
 
 func initGradeYears(ctx context.Context, tx *sqlx.Tx, now time.Time) error {
-	var last sql.NullTime
-	err := tx.GetContext(ctx, &last, `SELECT last_run_at FROM cursors WHERE task_name=? AND last_status=?`, domain.CursorTaskDailyMaintenance, domain.CursorStatusCompleted)
+	var raw sql.NullString
+	err := tx.GetContext(ctx, &raw, `SELECT CAST(last_run_at AS TEXT) FROM cursors WHERE task_name=? AND last_status=?`, domain.CursorTaskDailyMaintenance, domain.CursorStatusCompleted)
 	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
 	year := domain.CurrentSchoolYear(now)
 	previous, cutoff := year, int64(0)
-	if last.Valid && !last.Time.IsZero() && last.Time.Before(now) {
-		previous = domain.CurrentSchoolYear(last.Time.In(now.Location()))
-		cutoff = last.Time.Unix()
+	if raw.Valid {
+		last, err := parseCursorTime(raw.String)
+		if err != nil {
+			return fmt.Errorf("parse daily maintenance cursor: %w", err)
+		}
+		if !last.IsZero() && last.Before(now) {
+			previous = domain.CurrentSchoolYear(last.In(now.Location()))
+			cutoff = last.Unix()
+		}
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE kids SET grade_year = CASE
 		WHEN status=? AND unixepoch(created_at)<=? AND unixepoch(updated_at)<=? THEN ? ELSE ? END`,
