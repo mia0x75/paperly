@@ -21,6 +21,33 @@ import (
 // images.
 const WebPMaxEdge = 5120
 
+// Upload-time guards checked from the image header before any full decode, so a
+// small compressed image with huge dimensions cannot exhaust memory.
+const (
+	// MaxImageLongEdge caps the raw long edge.
+	MaxImageLongEdge = 16384
+	// MaxImagePixels caps the raw pixel count (~32 MP; 8000x6000 is rejected).
+	MaxImagePixels = 32_000_000
+)
+
+// ValidateImageDimensions enforces the header-only upload size caps.
+func ValidateImageDimensions(width, height int) error {
+	if width <= 0 || height <= 0 {
+		return fmt.Errorf("invalid image dimensions %dx%d", width, height)
+	}
+	longEdge := width
+	if height > longEdge {
+		longEdge = height
+	}
+	if longEdge > MaxImageLongEdge {
+		return fmt.Errorf("image too large (long edge %d > %d px)", longEdge, MaxImageLongEdge)
+	}
+	if pixels := int64(width) * int64(height); pixels > MaxImagePixels {
+		return fmt.Errorf("image too large (%dx%d = %d px > %d px)", width, height, pixels, MaxImagePixels)
+	}
+	return nil
+}
+
 // WebPCompressPreset is the WebP compression level; 1~5 maps 1:1 to the system
 // settings UI.
 type WebPCompressPreset int
@@ -115,7 +142,18 @@ func EncodeWebP(img image.Image, preset WebPCompressPreset) ([]byte, error) {
 
 // ImageToWebP reads the original image (JPEG/PNG/GIF), applies EXIF correction,
 // caps the long edge to maxEdge, then encodes to a WebP byte stream by preset.
-func ImageToWebP(r io.Reader, maxEdge int, preset WebPCompressPreset) ([]byte, error) {
+// Dimensions are validated from the header before the full decode.
+func ImageToWebP(r io.ReadSeeker, maxEdge int, preset WebPCompressPreset) ([]byte, error) {
+	cfg, _, err := image.DecodeConfig(r)
+	if err != nil {
+		return nil, fmt.Errorf("decode image config: %w", err)
+	}
+	if err := ValidateImageDimensions(cfg.Width, cfg.Height); err != nil {
+		return nil, err
+	}
+	if _, err := r.Seek(0, io.SeekStart); err != nil {
+		return nil, fmt.Errorf("rewind image: %w", err)
+	}
 	img, err := decodeAndNormalize(r, maxEdge)
 	if err != nil {
 		return nil, err

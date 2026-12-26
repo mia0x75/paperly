@@ -2,6 +2,8 @@ package storage
 
 import (
 	"bytes"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -93,4 +95,36 @@ func TestImageToWebPAcceptsJPEG(t *testing.T) {
 	out, err := ImageToWebP(bytes.NewReader(jb.Bytes()), 0, WebPLossyBalanced)
 	require.NoError(t, err)
 	require.Equal(t, "WEBP", string(out[8:12]))
+}
+
+func TestValidateImageDimensions(t *testing.T) {
+	require.NoError(t, ValidateImageDimensions(5120, 5120))
+	require.NoError(t, ValidateImageDimensions(16384, 1))
+	require.NoError(t, ValidateImageDimensions(8000, 4000)) // 32 MP exactly
+	require.Error(t, ValidateImageDimensions(8001, 4000))
+	require.Error(t, ValidateImageDimensions(8000, 6000))
+	require.Error(t, ValidateImageDimensions(MaxImageLongEdge+1, 1))
+	require.Error(t, ValidateImageDimensions(0, 10))
+}
+
+// TestImageToWebPRejectsOversizedPixelsBeforeDecode passes only a PNG header
+// (no pixel data); rejection proves the pixel budget is checked before decode.
+func TestImageToWebPRejectsOversizedPixelsBeforeDecode(t *testing.T) {
+	_, err := ImageToWebP(bytes.NewReader(pngHeaderOnly(8000, 6000)), WebPMaxEdge, WebPLossyBalanced)
+	require.ErrorContains(t, err, "image too large")
+}
+
+func pngHeaderOnly(w, h uint32) []byte {
+	out := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}
+	ihdr := make([]byte, 13)
+	binary.BigEndian.PutUint32(ihdr[0:4], w)
+	binary.BigEndian.PutUint32(ihdr[4:8], h)
+	ihdr[8] = 8 // bit depth
+	ihdr[9] = 2 // RGB
+	chunk := make([]byte, 0, 12+len(ihdr))
+	chunk = binary.BigEndian.AppendUint32(chunk, uint32(len(ihdr)))
+	chunk = append(chunk, "IHDR"...)
+	chunk = append(chunk, ihdr...)
+	chunk = binary.BigEndian.AppendUint32(chunk, crc32.ChecksumIEEE(chunk[4:]))
+	return append(out, chunk...)
 }

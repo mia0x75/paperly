@@ -18,19 +18,13 @@ import (
 	"paperly/internal/domain"
 	httpmw "paperly/internal/http/middleware"
 	"paperly/internal/service"
+	"paperly/internal/storage"
 )
 
-// maxImageLongEdge is the upload-time size rejection threshold: images whose
-// long edge exceeds this are rejected with 400 instead of being transcoded
-// (a decode + scale on a giant image would exhaust memory on a small host).
-// WebP conversion rescales anything up to this edge; only extreme over-sized
-// uploads are refused early.
-//
-// Layer ownership of the three upload size caps: this handler does the cheap
-// header-only refusal (DecodeConfig, no full decode); the service layer owns
-// the authoritative checks (storage.MaxUploadBytes per-file cap, transcoding
-// to storage.WebPMaxEdge). The handler never duplicates the service's limits.
-const maxImageLongEdge = 16384
+// Layer ownership of the upload size caps: this handler does the cheap
+// header-only refusal (DecodeConfig, no full decode) using storage's dimension
+// caps; the service layer owns the authoritative checks (storage.MaxUploadBytes
+// per-file cap and storage.ImageToWebP's dimension check before decoding).
 
 // Keep response writes terminal: a successfully written rejection returns nil.
 func (h *ExamHandler) withUploadSlot(next echo.HandlerFunc) echo.HandlerFunc {
@@ -137,7 +131,7 @@ func readUploadFile(c *echo.Context, fh *multipart.FileHeader) (service.PageFile
 }
 
 // rejectOversizedImage reads the image header via DecodeConfig (cheap, no full
-// decode) and rejects images whose long edge exceeds maxImageLongEdge with a
+// decode) and rejects images over storage's dimension/pixel caps with a
 // descriptive error. It rewinds the reader to the start afterwards so the
 // caller can still consume the full stream (multipart.File supports Seek).
 //
@@ -158,12 +152,5 @@ func rejectOversizedImage(r io.ReadSeeker) error {
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return fmt.Errorf("rewind upload: %w", err)
 	}
-	longEdge := cfg.Width
-	if cfg.Height > longEdge {
-		longEdge = cfg.Height
-	}
-	if longEdge > maxImageLongEdge {
-		return fmt.Errorf("image too large (long edge %d > %d px)", longEdge, maxImageLongEdge)
-	}
-	return nil
+	return storage.ValidateImageDimensions(cfg.Width, cfg.Height)
 }
