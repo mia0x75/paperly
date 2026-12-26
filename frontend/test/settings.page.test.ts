@@ -17,6 +17,7 @@ import StoragePage from "../src/pages/settings/StoragePage.vue";
 import ImageSettingsPage from "../src/pages/settings/ImageSettingsPage.vue";
 import KidsAuthPage from "../src/pages/settings/KidsAuthPage.vue";
 import { kidApi } from "../src/api/kid";
+import { useKidStore } from "../src/stores/kid";
 import TasksPage from "../src/pages/settings/TasksPage.vue";
 import { taskCases } from "./tasks.page.test";
 import SubjectsPage from "../src/pages/settings/SubjectsPage.vue";
@@ -564,7 +565,14 @@ const suite: TestSuite = {
     }],
 
     ["恢复已删除孩子 POST /kids/:id/restore", async () => {
-      const r = await kids();
+      const r = await mountPage(KidsAuthPage, {
+        path: "/kids-auth",
+        responses: {
+          "GET /api/kids?include_deleted=true": KIDS,
+          ...RESPONSES,
+          "GET /api/kids": [RESPONSES["POST /api/kids/9/restore"]],
+        },
+      });
       const kidsSection = r.doc.querySelector("#section-kids");
       assert(kidsSection !== null, "应有孩子区块");
       const restoreBtn = Array.from(kidsSection!.querySelectorAll("button")).find((b) =>
@@ -577,6 +585,7 @@ const suite: TestSuite = {
         r.calls.some((c) => c.method === "POST" && c.url.includes("/api/kids/9/restore")),
         "应 POST /api/kids/9/restore",
       );
+      assertEqual(useKidStore().list[0]?.id, 9, "恢复后共享列表应使用不带筛选条件的最新数据");
     }],
 
     ["已毕业孩子不提供删除与恢复", async () => {

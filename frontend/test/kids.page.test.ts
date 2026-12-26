@@ -8,6 +8,7 @@ import { flush, mountPage, type MountResult } from "./mount";
 import { setNativeInput, setSelectAt as pickSelect } from "./controls";
 import { testWindow } from "./setup";
 import KidsPage from "../src/pages/KidsPage.vue";
+import { useKidStore } from "../src/stores/kid";
 import type { Document, Element as HappyElement } from "happy-dom";
 
 const STUDENTS = [
@@ -197,10 +198,11 @@ const suite: TestSuite = {
     }],
 
     ["新增学生弹层：提交创建并展示一次性访问链接", async () => {
+      const students = [...STUDENTS];
       const r = await mountPage(KidsPage, {
         path: "/kids",
         responses: {
-          "GET /api/kids": STUDENTS,
+          "GET /api/kids": students,
           "GET /api/subjects": SUBJECTS,
           "POST /api/kids": {
             id: 9,
@@ -222,6 +224,7 @@ const suite: TestSuite = {
       // combobox (index 2).
       setSelectAt(r.doc, 2, "9");
       await flush();
+      students.push({ id: 9, name: "小刚", grade: 9, status: 1 });
       clickButton(r.doc, "创建");
       await flush();
 
@@ -238,6 +241,7 @@ const suite: TestSuite = {
         assert(false, `POST body 应为 JSON，${String(e)}`);
       }
       assertIncludes(r.text, "仅显示一次", "应展示一次性访问链接");
+      assert(useKidStore().list.some(k => k.id === 9), "共享列表应包含新登记的学生");
       assert(!r.navigations.includes("/kids/new"), "全程不应跳独立页");
     }],
 

@@ -65,6 +65,7 @@ import StatusBadge from "../components/StatusBadge.vue";
 import Table, { type TableColumn } from "../components/Table.vue";
 import Select from "../components/ui/Select.vue";
 import { kidApi } from "../api/kid";
+import { useKidStore } from "../stores/kid";
 import { GRADE_OPTIONS, gradeLabelOr } from "../lib/grade";
 import { kidStatusLabel, kidStatusVariant } from "../lib/kid";
 import { KID_STATUS, type KidSummary } from "../api/types";
@@ -90,6 +91,7 @@ const statusOptions: readonly SelectOption<number>[] = [
 ];
 
 const router = useRouter();
+const kidStore = useKidStore();
 
 const items = ref<KidSummary[]>([]);
 const loading = ref(false);
@@ -146,7 +148,7 @@ function openCreate(): void {
 }
 
 async function onCreated(): Promise<void> {
-  await load();
+  await Promise.all([load(), kidStore.fetchList()]);
 }
 
 onMounted(load);

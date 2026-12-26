@@ -124,7 +124,7 @@
     />
 
     <!-- Register a new kid: shares the same creation code as the top-bar switcher and the student list page. -->
-    <KidCreateDialog ref="createDialog" @created="onCreated" />
+    <KidCreateDialog ref="createDialog" @created="refreshKids" />
 
     <AccessCodeModal
       :show="codeOpen"
@@ -174,6 +174,7 @@ import AccessCodeModal from "./AccessCodeModal.vue";
 import LegendChip from "../LegendChip.vue";
 import PromptModal from "./PromptModal.vue";
 import { kidApi } from "../../api/kid";
+import { useKidStore } from "../../stores/kid";
 import { gradeLabelOr } from "../../lib/grade";
 import { kidStatusLabel, kidStatusVariant } from "../../lib/kid";
 import { KID_STATUS, type KidSummary } from "../../api/types";
@@ -185,6 +186,7 @@ import { KID_STATUS, type KidSummary } from "../../api/types";
  * keeps edit & reset only (terminal — neither deletable nor restorable); deleted offers
  * only restore. Every action goes through a dialog. No hard delete here (future CLI-only).
  */
+const kidStore = useKidStore();
 const kids = ref<KidSummary[]>([]);
 const loading = ref(false);
 const error = ref("");
@@ -271,9 +273,9 @@ async function openEdit(id: number): Promise<void> {
   }
 }
 
-/** Shared-dialog creation succeeded: refresh the list. */
-async function onCreated(): Promise<void> {
-  await load();
+/** Only the settings list includes deleted kids. */
+async function refreshKids(): Promise<void> {
+  await Promise.all([load(), kidStore.fetchList()]);
 }
 
 async function onSubmitEdit(payload: {
@@ -295,7 +297,7 @@ async function onSubmitEdit(payload: {
       subject_ids: payload.subjectIds,
     });
     formOpen.value = false;
-    await load();
+    await refreshKids();
   } catch (e) {
     formError.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -350,7 +352,7 @@ async function confirmDelete(): Promise<void> {
   try {
     await kidApi.remove(deleteTarget.value.id);
     deleteOpen.value = false;
-    await load();
+    await refreshKids();
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
@@ -362,7 +364,7 @@ async function confirmDelete(): Promise<void> {
 async function restore(k: KidSummary): Promise<void> {
   try {
     await kidApi.restore(k.id);
-    await load();
+    await refreshKids();
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   }
