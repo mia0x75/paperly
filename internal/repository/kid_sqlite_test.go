@@ -79,6 +79,40 @@ func TestAdvanceGradePreservesProfile(t *testing.T) {
 	require.Equal(t, year+4, k.GradeYear)
 }
 
+func TestCorrectFutureGraduations(t *testing.T) {
+	ctx := t.Context()
+	r := NewKidRepoSQLite(openTestDB(t))
+	const year = 2030
+	var ids [3]int64
+	for i := range ids {
+		id, err := r.Insert(ctx, newTestKid("future"+string(rune('a'+i)), "abcdefg"+string(rune('h'+i))))
+		require.NoError(t, err)
+		ids[i] = id
+	}
+	for i, gradeYear := range []int{year + 1, year, year - 1} {
+		_, err := r.db.Write().ExecContext(ctx, `UPDATE kids SET grade=12, grade_year=?, status=? WHERE id=?`,
+			gradeYear, domain.KidStatusGraduated, ids[i])
+		require.NoError(t, err)
+	}
+
+	n, err := r.CorrectFutureGraduations(ctx, year)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, n)
+	future, err := r.GetByID(ctx, ids[0])
+	require.NoError(t, err)
+	require.Equal(t, domain.KidStatusActive, future.Status)
+	require.Equal(t, 12, future.Grade)
+	require.Equal(t, year, future.GradeYear)
+	for _, id := range ids[1:] {
+		normal, err := r.GetByID(ctx, id)
+		require.NoError(t, err)
+		require.Equal(t, domain.KidStatusGraduated, normal.Status)
+	}
+	n, err = r.CorrectFutureGraduations(ctx, year)
+	require.NoError(t, err)
+	require.Zero(t, n)
+}
+
 func TestKidRepoInsertGetRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)

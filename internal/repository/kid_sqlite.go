@@ -110,6 +110,24 @@ func (r *KidRepoSQLite) AdvanceGrade(ctx context.Context, id int64, enrolled, fr
 	return affectedOrNotFound(res, "kid")
 }
 
+// CorrectFutureGraduations reopens students recorded as graduated for a school year
+// later than year (for example after a forward clock jump). Normal graduations at or
+// before year remain terminal. The grade is kept so the parent can review it.
+func (r *KidRepoSQLite) CorrectFutureGraduations(ctx context.Context, year int) (int64, error) {
+	res, err := r.writeExt().ExecContext(ctx, `
+UPDATE kids SET status = ?, grade_year = ?, updated_at = CURRENT_TIMESTAMP
+WHERE status = ? AND grade_year > ?`,
+		domain.KidStatusActive, year, domain.KidStatusGraduated, year)
+	if err != nil {
+		return 0, fmt.Errorf("correct future graduations: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("correct future graduations rows: %w", err)
+	}
+	return n, nil
+}
+
 // Update writes the kid's mutable fields (name/grade/gender/track) and bumps
 // updated_at via the write pool. access_code/pin_hash have dedicated paths of their own.
 func (r *KidRepoSQLite) Update(ctx context.Context, s *domain.Kid) error {

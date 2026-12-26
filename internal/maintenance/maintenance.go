@@ -48,11 +48,13 @@ type TaskStore interface {
 	InsertGradeOnce(ctx context.Context, kidID int64, year int, task *domain.Task) (bool, error)
 }
 
-// KidRoster is the active-student listing interface that maintenance needs (a
-// subset of domain.KidRepository).
+// KidRoster is the student interface that maintenance needs (a subset of
+// domain.KidRepository plus future-graduation repair).
 type KidRoster interface {
 	// List returns students by filter (grade advance only uses status=active).
 	List(ctx context.Context, filter domain.ListKidsFilter) ([]*domain.Kid, error)
+	// CorrectFutureGraduations reopens students graduated for a later school year.
+	CorrectFutureGraduations(ctx context.Context, year int) (int64, error)
 }
 
 // Optimizer is the DB-level statistics-refresh interface that maintenance needs
@@ -154,7 +156,15 @@ func (s *Service) Run(ctx context.Context) error {
 // taskHousekeeping is the daily housekeeping of the tasks queue: clean tasks
 // finished 30 days ago and catch up school years.
 func (s *Service) taskHousekeeping(ctx context.Context) error {
-	n, err := s.tasks.ClearOlderThan(ctx, maintainTaskRetentionDays)
+	year := domain.CurrentSchoolYear(s.clock())
+	n, err := s.kids.CorrectFutureGraduations(ctx, year)
+	if err != nil {
+		return fmt.Errorf("correct future graduations: %w", err)
+	}
+	if n > 0 {
+		s.log.Warn("reopened future graduated students", "count", n, "school_year", year)
+	}
+	n, err = s.tasks.ClearOlderThan(ctx, maintainTaskRetentionDays)
 	if err != nil {
 		return fmt.Errorf("clean expired tasks: %w", err)
 	}

@@ -114,6 +114,18 @@ type fakeKidRoster struct {
 	gotFilter domain.ListKidsFilter
 }
 
+func (f *fakeKidRoster) CorrectFutureGraduations(_ context.Context, year int) (int64, error) {
+	var n int64
+	for _, k := range f.kids {
+		if k.Status == domain.KidStatusGraduated && k.GradeYear > year {
+			k.Status = domain.KidStatusActive
+			k.GradeYear = year
+			n++
+		}
+	}
+	return n, nil
+}
+
 func (f *fakeKidRoster) List(_ context.Context, filter domain.ListKidsFilter) ([]*domain.Kid, error) {
 	f.gotFilter = filter
 	out := make([]*domain.Kid, 0, len(f.kids))
@@ -309,6 +321,20 @@ func (f *flakyInsertStore) Insert(_ context.Context, t *domain.Task) (int64, err
 		return int64(f.n), nil
 	}
 	return 0, errors.New("insert failed")
+}
+
+func TestServiceRunCorrectsFutureGraduation(t *testing.T) {
+	svc, _, _, kids := newService(time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC))
+	future := &domain.Kid{ID: 7, Name: "future", Grade: 12, GradeYear: 2027, Status: domain.KidStatusGraduated}
+	normal := &domain.Kid{ID: 8, Name: "normal", Grade: 12, GradeYear: 2026, Status: domain.KidStatusGraduated}
+	kids.kids = []*domain.Kid{future, normal}
+
+	require.NoError(t, svc.Run(context.Background()))
+	require.Equal(t, domain.KidStatusActive, future.Status)
+	require.Equal(t, 12, future.Grade)
+	require.Equal(t, 2026, future.GradeYear)
+	require.Equal(t, domain.KidStatusGraduated, normal.Status, "normal graduation stays terminal")
+	require.Equal(t, 2026, normal.GradeYear)
 }
 
 func TestServiceRunRetriesIndependentEnqueues(t *testing.T) {
