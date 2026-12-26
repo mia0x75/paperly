@@ -383,6 +383,17 @@ func TestBackupCopiesAssets(t *testing.T) {
 	m, _, err := svc.Create(context.Background())
 	require.NoError(t, err)
 	require.Greater(t, m.AssetsBytes, int64(0), "assets 应被复制")
+	items, err := svc.List()
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, m.DBBytes, items[0].Bytes)
+	blob, err := json.Marshal(items[0])
+	require.NoError(t, err)
+	var sizes struct {
+		Total int64 `json:"total_bytes"`
+	}
+	require.NoError(t, json.Unmarshal(blob, &sizes))
+	require.Equal(t, m.DBBytes+3, sizes.Total)
 
 	ts := now.Format(backupTimestampLayout)
 	require.FileExists(t, filepath.Join(dir, "backup", "daily", "assets_"+ts, "abc", "p1.png"))

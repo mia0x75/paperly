@@ -11,8 +11,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -65,12 +67,13 @@ type Manifest struct {
 // Info is a backup list item (API view, without internal absolute paths — only
 // file names).
 type Info struct {
-	Timestamp string `json:"timestamp"`
-	Tier      string `json:"tier"`
-	FileName  string `json:"file_name"`
-	Bytes     int64  `json:"bytes"`
-	Integrity string `json:"integrity"`
-	CreatedAt string `json:"created_at"`
+	Timestamp  string `json:"timestamp"`
+	Tier       string `json:"tier"`
+	FileName   string `json:"file_name"`
+	Bytes      int64  `json:"bytes"`                 // Database only.
+	TotalBytes int64  `json:"total_bytes,omitempty"` // Uncompressed database and assets.
+	Integrity  string `json:"integrity"`
+	CreatedAt  string `json:"created_at"`
 }
 
 type Service struct {
@@ -246,16 +249,16 @@ func (s *Service) applyRetention() (int, error) {
 	pruned := 0
 	for _, t := range tierOrder {
 		dir := filepath.Join(s.backupRoot(), string(t))
-		names, err := listBackupFiles(dir)
+		snapshots, err := listBackupFiles(dir)
 		if err != nil {
 			return pruned, err
 		}
 		keep := retentionCounts[t]
-		if len(names) <= keep {
+		if len(snapshots) <= keep {
 			continue
 		}
-		// names is in descending lexicographic (= timestamp) order, newest first.
-		for _, name := range names[keep:] {
+		for _, m := range snapshots[keep:] {
+			name := m.DBFile
 			// Removing the DB makes this snapshot invisible to new exports.
 			s.exportMu.Lock()
 			if s.exports[name] > 0 {
@@ -267,17 +270,16 @@ func (s *Service) applyRetention() (int, error) {
 			if err != nil && !os.IsNotExist(err) {
 				return pruned, fmt.Errorf("prune backup %s/%s: %w", t, name, err)
 			}
-			stem := name[len(backupFilePrefix) : len(name)-len(".db")]
-			_ = os.Remove(filepath.Join(dir, backupFilePrefix+stem+".manifest.json"))
-			_ = os.RemoveAll(filepath.Join(dir, "assets_"+stem))
+			_ = os.Remove(filepath.Join(dir, backupFilePrefix+m.Timestamp+".manifest.json"))
+			_ = os.RemoveAll(filepath.Join(dir, copiedDirName("assets", m.Timestamp)))
 			pruned++
 		}
 	}
 	return pruned, nil
 }
 
-// listBackupFiles returns the .db file names in dir, newest first.
-func listBackupFiles(dir string) ([]string, error) {
+// listBackupFiles returns validated manifests, newest first.
+func listBackupFiles(dir string) ([]Manifest, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -285,7 +287,7 @@ func listBackupFiles(dir string) ([]string, error) {
 		}
 		return nil, fmt.Errorf("read backup dir %s: %w", dir, err)
 	}
-	var names []string
+	var snapshots []Manifest
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
@@ -313,11 +315,11 @@ func listBackupFiles(dir string) ([]string, error) {
 					continue
 				}
 			}
-			names = append(names, n)
+			snapshots = append(snapshots, m)
 		}
 	}
-	sort.Sort(sort.Reverse(sort.StringSlice(names)))
-	return names, nil
+	slices.Reverse(snapshots) // os.ReadDir sorts timestamped names oldest first.
+	return snapshots, nil
 }
 
 // List serves GET /api/admin/backups: every tier, each in descending timestamp
@@ -326,21 +328,15 @@ func (s *Service) List() ([]Info, error) {
 	var out []Info
 	for _, t := range tierOrder {
 		dir := filepath.Join(s.backupRoot(), string(t))
-		names, err := listBackupFiles(dir)
+		snapshots, err := listBackupFiles(dir)
 		if err != nil {
 			return nil, err
 		}
-		for _, name := range names {
-			info := Info{Timestamp: name[len(backupFilePrefix) : len(name)-3], Tier: string(t), FileName: name}
-			if st, err := os.Stat(filepath.Join(dir, name)); err == nil {
-				info.Bytes = st.Size()
-			}
-			if blob, err := os.ReadFile(filepath.Join(dir, backupFilePrefix+info.Timestamp+".manifest.json")); err == nil {
-				var m Manifest
-				if json.Unmarshal(blob, &m) == nil {
-					info.Integrity = m.DBIntegrity
-					info.CreatedAt = m.CreatedAt
-				}
+		for _, m := range snapshots {
+			info := Info{Timestamp: m.Timestamp, Tier: m.Tier, FileName: m.DBFile,
+				Bytes: m.DBBytes, Integrity: m.DBIntegrity, CreatedAt: m.CreatedAt}
+			if m.AssetsBytes <= math.MaxInt64-m.DBBytes {
+				info.TotalBytes = m.DBBytes + m.AssetsBytes
 			}
 			out = append(out, info)
 		}

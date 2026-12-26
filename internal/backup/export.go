@@ -4,7 +4,6 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -64,13 +63,13 @@ func (s *Service) StreamExport(ctx context.Context, fileName string) (io.ReadClo
 func (s *Service) resolveBackupDir(ctx context.Context, fileName string) (string, error) {
 	for _, t := range tierOrder {
 		dir := filepath.Join(s.backupRoot(), string(t))
-		names, err := listBackupFiles(dir)
+		snapshots, err := listBackupFiles(dir)
 		if err != nil {
 			return "", err
 		}
-		for _, name := range names {
-			if name == fileName {
-				return dir, verifyExportAssets(ctx, dir, name)
+		for _, m := range snapshots {
+			if m.DBFile == fileName {
+				return dir, verifyExportAssets(ctx, dir, m)
 			}
 		}
 	}
@@ -78,19 +77,10 @@ func (s *Service) resolveBackupDir(ctx context.Context, fileName string) (string
 }
 
 // Only walk the selected snapshot, before the caller sends download headers.
-func verifyExportAssets(ctx context.Context, dir, name string) error {
-	stem := name[:len(name)-len(".db")]
-	blob, err := os.ReadFile(filepath.Join(dir, stem+".manifest.json"))
-	if err != nil {
-		return err
-	}
-	var m Manifest
-	if err := json.Unmarshal(blob, &m); err != nil {
-		return err
-	}
-	root := filepath.Join(dir, copiedDirName("assets", stem[len(backupFilePrefix):]))
+func verifyExportAssets(ctx context.Context, dir string, m Manifest) error {
+	root := filepath.Join(dir, copiedDirName("assets", m.Timestamp))
 	var total int64
-	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if path == root && os.IsNotExist(err) && m.AssetsBytes == 0 {
 			return nil
 		}
@@ -110,7 +100,7 @@ func verifyExportAssets(ctx context.Context, dir, name string) error {
 		return err
 	}
 	if total != m.AssetsBytes {
-		return fmt.Errorf("%w: %s asset size mismatch", ErrBackupNotFound, name)
+		return fmt.Errorf("%w: %s asset size mismatch", ErrBackupNotFound, m.DBFile)
 	}
 	return nil
 }

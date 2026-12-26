@@ -71,7 +71,9 @@
           >
             <span class="font-mono text-sm">{{ b.timestamp }}</span>
             <StatusBadge variant="secondary">{{ b.tier }}</StatusBadge>
-            <span class="text-muted-foreground text-sm font-normal tabular-nums">{{ humanBytes(b.bytes) }}</span>
+            <span class="text-muted-foreground text-sm font-normal tabular-nums">
+              {{ b.total_bytes == null ? `仅数据库 ${humanBytes(b.bytes)}` : `未压缩总大小（含图片）${humanBytes(b.total_bytes)}` }}
+            </span>
             <span class="text-muted-foreground text-sm font-normal">{{ b.integrity }}</span>
             <button type="button"
               :disabled="downloading"

@@ -139,6 +139,16 @@ const suite: TestSuite = {
       const r = await storage();
       assertIncludes(r.text, "存储健康与冷备份", "存储区块");
       assertIncludes(r.text, "14.3 MB", "数据库大小来自 metrics");
+      assertIncludes(r.text, "仅数据库 15.0 MB", "旧接口不应把数据库大小标为总大小");
+    }],
+
+    ["快照展示含图片的未压缩总大小", async () => {
+      const items = [{ ...BACKUPS.items[0], total_bytes: 20 * 1024 * 1024 }];
+      const r = await mountPage(StoragePage, {
+        path: "/storage", responses: { ...RESPONSES, "/api/admin/backups": { ...BACKUPS, items } },
+      });
+      await flush();
+      assertIncludes(r.text, "未压缩总大小（含图片）20.0 MB", "展示数据库和图片合计大小");
     }],
 
     ["图片压缩页渲染真实数据", async () => {

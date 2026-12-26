@@ -115,6 +115,7 @@ export interface BackupItem {
   tier: string;
   file_name: string;
   bytes: number;
+  total_bytes?: number;
   integrity: string;
   created_at: string;
 }
