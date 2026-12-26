@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/labstack/echo/v5"
 	_ "image/gif"
@@ -26,19 +28,27 @@ import (
 // caps; the service layer owns the authoritative checks (storage.MaxUploadBytes
 // per-file cap and storage.ImageToWebP's dimension check before decoding).
 
+// uploadReadTimeout matches the frontend's five-minute upload timeout: the
+// single deadline covers waiting in the gate queue and reading the body.
+const uploadReadTimeout = 5 * time.Minute
+
 // Keep response writes terminal: a successfully written rejection returns nil.
 func (h *ExamHandler) withUploadSlot(next echo.HandlerFunc) echo.HandlerFunc {
-	if h.gate == nil {
-		return next
-	}
 	return func(c *echo.Context) error {
-		if err := h.gate.AcquireContext(c.Request().Context()); err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return fail(c, CodeInternal, "upload cancelled", err.Error())
-			}
-			return failTooMany(c, "system busy, retry later")
+		// Echo's server ReadTimeout is 30s; uploads can wait in the queue and
+		// then stream a large multipart body, so extend this request's deadline.
+		if err := http.NewResponseController(c.Response()).SetReadDeadline(time.Now().Add(uploadReadTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			c.Logger().Warn("set upload read deadline", "error", err)
 		}
-		defer h.gate.Release()
+		if h.gate != nil {
+			if err := h.gate.AcquireContext(c.Request().Context()); err != nil {
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					return fail(c, CodeInternal, "upload cancelled", err.Error())
+				}
+				return failTooMany(c, "system busy, retry later")
+			}
+			defer h.gate.Release()
+		}
 		return next(c)
 	}
 }

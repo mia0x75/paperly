@@ -8,8 +8,10 @@ import (
 	"image/color"
 	"image/png"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/require"
@@ -102,6 +104,63 @@ func TestAPIBusyQueueReturns429(t *testing.T) {
 			require.Equal(t, float64(CodeTooManyRequests), resp["code"])
 			require.ErrorIs(t, gate.Acquire(), system.ErrBusy)
 			gate.Release()
+		})
+	}
+}
+
+// deadlineWriter records the read deadline set via http.ResponseController.
+type deadlineWriter struct {
+	header    http.Header
+	deadlines chan time.Time
+}
+
+func (w *deadlineWriter) Header() http.Header         { return w.header }
+func (w *deadlineWriter) Write(b []byte) (int, error) { return len(b), nil }
+func (w *deadlineWriter) WriteHeader(int)             {}
+func (w *deadlineWriter) SetReadDeadline(t time.Time) error {
+	w.deadlines <- t
+	return nil
+}
+
+// TestUploadRoutesExtendReadDeadlineBeforeQueueWait verifies both upload routes
+// set a five-minute read deadline before blocking in the gate.
+func TestUploadRoutesExtendReadDeadlineBeforeQueueWait(t *testing.T) {
+	for _, path := range []string{"/api/exams/upload", "/api/exams/1/pages/ops"} {
+		t.Run(path, func(t *testing.T) {
+			gate := system.NewGate(system.GateConfig{SemSize: 1, QueueLen: 1})
+			e := echo.New()
+			exams, pages := newFakePaperRepo(), newFakePageRepo()
+			svc := service.NewExamService(exams, pages, t.TempDir(), nil).WithTxManager(fakeTxManager{})
+			NewExamHandler(svc, gate, nil).RegisterRoutes(e.Group("/api"))
+			require.NoError(t, gate.Acquire())
+
+			w := &deadlineWriter{header: make(http.Header), deadlines: make(chan time.Time, 1)}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(nil))
+				e.ServeHTTP(w, req)
+			}()
+
+			select {
+			case deadline := <-w.deadlines:
+				remaining := time.Until(deadline)
+				require.Greater(t, remaining, uploadReadTimeout-5*time.Second)
+				require.LessOrEqual(t, remaining, uploadReadTimeout)
+			case <-time.After(2 * time.Second):
+				t.Fatal("read deadline was not set before waiting in the gate queue")
+			}
+			select {
+			case <-done:
+				t.Fatal("request should still be queued while the gate token is held")
+			default:
+			}
+			gate.Release()
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("queued request did not resume after gate release")
+			}
 		})
 	}
 }
