@@ -268,6 +268,21 @@ func TestPagesOpsValidationErrors(t *testing.T) {
 	})
 }
 
+func TestPagesOpsDetailFailureCleansWorkspace(t *testing.T) {
+	papers, pages := newMockPaperRepo(), newMockPageRepo()
+	dir := t.TempDir()
+	exam, original := seedOpsExam(t, papers, pages, dir, 2)
+	pages.byExam[exam.ID][0].FilePath = "invalid.webp"
+	_, err := NewExamService(papers, pages, dir, nil).PagesOps(t.Context(), PagesOpsReq{
+		ExamID: exam.ID, FinalOrder: idStrs(original[1].ID, original[0].ID),
+	})
+	require.ErrorContains(t, err, "resolve page")
+	require.Empty(t, pages.enqueued)
+	entries, err := os.ReadDir(filepath.Join(dir, storage.TempTaskPrefix))
+	require.NoError(t, err)
+	require.Empty(t, entries)
+}
+
 // TestPagesOpsFailureCleansTempDir transaction enqueue fails: the staging dir must be removed, leaving no orphans.
 func TestPagesOpsFailureCleansTempDir(t *testing.T) {
 	ctx := context.Background()

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -92,18 +93,20 @@ func (s *ExamService) PagesOps(ctx context.Context, req PagesOpsReq) (int64, err
 		return 0, err
 	}
 
+	defer func() {
+		if tempAbs != "" {
+			if err := os.RemoveAll(tempAbs); err != nil {
+				slog.WarnContext(ctx, "remove reorder workspace", "exam_id", req.ExamID, "error", err)
+			}
+		}
+	}()
+
 	detail, err := buildReorderPagesDetail(req.ExamID, pages, plan.deletes, req.FinalOrder, taskRel, tempFiles)
 	if err != nil {
-		if tempAbs != "" {
-			_ = os.RemoveAll(tempAbs)
-		}
 		return 0, err
 	}
 	detailJSON, err := json.Marshal(detail)
 	if err != nil {
-		if tempAbs != "" {
-			_ = os.RemoveAll(tempAbs)
-		}
 		return 0, fmt.Errorf("marshal reorder detail: %w", err)
 	}
 
@@ -114,11 +117,9 @@ func (s *ExamService) PagesOps(ctx context.Context, req PagesOpsReq) (int64, err
 		Detail:   string(detailJSON),
 	})
 	if err != nil {
-		if tempAbs != "" {
-			_ = os.RemoveAll(tempAbs)
-		}
 		return 0, err
 	}
+	tempAbs = "" // The committed task now owns the workspace.
 	return taskID, nil
 }
 
