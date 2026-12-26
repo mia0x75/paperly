@@ -34,10 +34,9 @@ func NewOnboardingService(
 // Rules (combined; any missing counts as incomplete):
 //   - cursors has task_name='onboarding_done' with last_status=Completed
 //   - the users table has at least 1 parent account
-//   - the kids table has at least 1 kid
+//   - the kids table has at least 1 kid, including restorable soft-deleted profiles
 //
-// Points three and four matter because after a user manually clears the data the marker remains but the content is gone;
-// the user must be pulled back to onboarding to rebuild, rather than running an empty shell.
+// A data wipe can leave the marker behind, so check both tables as well.
 func (s *OnboardingService) Status(ctx context.Context) (bool, error) {
 	done, err := s.cursorDone(ctx)
 	if err != nil {
@@ -55,7 +54,7 @@ func (s *OnboardingService) Status(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 
-	kids, err := s.kidRepo.List(ctx, domain.ListKidsFilter{})
+	kids, err := s.kidRepo.List(ctx, domain.ListKidsFilter{IncludeDeleted: true})
 	if err != nil {
 		return false, fmt.Errorf("list kids for onboarding check: %w", err)
 	}
@@ -74,17 +73,10 @@ func (s *OnboardingService) cursorDone(ctx context.Context) (bool, error) {
 	return c.LastStatus == domain.CursorStatusCompleted, nil
 }
 
-// Complete marks onboarding done, writing the one-time cursor and returning the final Status.
+// Complete writes the one-time cursor after a parent and a non-deleted kid exist.
 //
-// Prerequisite: users≥1 and kids≥1. Otherwise it returns ErrInvalidState — the completion marker is
-// a terminal state, triggered only by a real two-entity onboarding, never checked off against an empty DB.
-//
-// Security gate (prevents anonymous replaying to issue a parent JWT):
-//   - cursor marker missing → allow (first onboarding);
-//   - marker exists but users or kids empty → allow (reset scenario: data cleared, state incomplete,
-//     so onboarding still needs to run to completion after rebuilding);
-//   - marker exists and both users/kids non-empty → reject, returning domain.ErrOnboardingCompleted
-//     (the api layer maps to 409 — onboarding is already a complete terminal state, so doing it again is a replay).
+// For completed installations, use the same presence check as Status to reject
+// repeat completion (HTTP 409). An empty table still yields ErrInvalidState.
 func (s *OnboardingService) Complete(ctx context.Context) (bool, error) {
 	done, err := s.cursorDone(ctx)
 	if err != nil {
@@ -94,7 +86,7 @@ func (s *OnboardingService) Complete(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("list users before completing onboarding: %w", err)
 	}
-	kids, err := s.kidRepo.List(ctx, domain.ListKidsFilter{})
+	kids, err := s.kidRepo.List(ctx, domain.ListKidsFilter{IncludeDeleted: done})
 	if err != nil {
 		return false, fmt.Errorf("list kids before completing onboarding: %w", err)
 	}

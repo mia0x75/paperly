@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"paperly/internal/domain"
+	"paperly/internal/repository"
 )
 
 // --- test doubles (self-contained, not depending on other test files) ---
@@ -161,6 +163,38 @@ func TestOnboardingStatusAllPresentIsTrue(t *testing.T) {
 	done, err := svc.Status(ctx)
 	require.NoError(t, err)
 	require.True(t, done)
+}
+
+func TestOnboardingRemainsCompleteAfterLastKidSoftDeleted(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "paperly.db")
+	open := func() (*repository.DB, *OnboardingService) {
+		t.Helper()
+		db, err := repository.Open(ctx, path)
+		require.NoError(t, err)
+		return db, NewOnboardingService(repository.NewUserRepoSQLite(db), repository.NewKidRepoSQLite(db),
+			repository.NewMaintenanceCursorRepoSQLite(db))
+	}
+	db, svc := open()
+	_, err := svc.userRepo.Insert(ctx, &domain.User{DisplayName: "妈妈", Status: domain.UserStatusActive})
+	require.NoError(t, err)
+	id, err := svc.kidRepo.Insert(ctx, &domain.Kid{Name: "小明", Grade: 7, Status: domain.KidStatusDeleted})
+	require.NoError(t, err)
+	_, err = svc.Complete(ctx)
+	require.ErrorIs(t, err, domain.ErrInvalidState, "首次引导仍需未删除的孩子")
+	require.NoError(t, svc.kidRepo.Restore(ctx, id))
+	_, err = svc.Complete(ctx)
+	require.NoError(t, err)
+	require.NoError(t, svc.kidRepo.SoftDelete(ctx, id))
+	require.NoError(t, db.Close())
+
+	db, svc = open()
+	defer func() { require.NoError(t, db.Close()) }()
+	done, err := svc.Status(ctx)
+	require.NoError(t, err)
+	require.True(t, done, "重启后应保留已完成状态")
+	_, err = svc.Complete(ctx)
+	require.ErrorIs(t, err, domain.ErrOnboardingCompleted)
 }
 
 func TestOnboardingStatusCursorPendingIsFalse(t *testing.T) {
