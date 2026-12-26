@@ -53,15 +53,16 @@ func (f *adminOpsRepo) SchemaDisplayTag(context.Context) (string, error) {
 func (f *adminOpsRepo) Optimize(context.Context) error { return nil }
 
 type adminMetricRepo struct {
-	lastAt time.Time
-	hasAt  bool
+	latestErr error
+	lastAt    time.Time
+	hasAt     bool
 }
 
 func (f *adminMetricRepo) Inc(context.Context, string) error             { return nil }
 func (f *adminMetricRepo) SetMax(context.Context, string, int) error     { return nil }
 func (f *adminMetricRepo) SetGauge(context.Context, string, int64) error { return nil }
 func (f *adminMetricRepo) LatestAt(context.Context, string) (time.Time, bool, error) {
-	return f.lastAt, f.hasAt, nil
+	return f.lastAt, f.hasAt, f.latestErr
 }
 func (f *adminMetricRepo) DeleteOlderThan(context.Context, string) (int64, error) { return 0, nil }
 
@@ -186,6 +187,21 @@ func TestAdminListBackups(t *testing.T) {
 	data = resp["data"].(map[string]any)
 	require.True(t, data["has_backup"].(bool))
 	require.NotEmpty(t, data["last_backup_at"], "a time must be given when a backup exists")
+}
+
+func TestAdminListBackupsWithoutMetrics(t *testing.T) {
+	env := newAdminTestEnv(t)
+	status, created := doJSON(t, env.echo, http.MethodPost, "/api/admin/backup", "")
+	require.Equal(t, http.StatusOK, status)
+	*env.metric = adminMetricRepo{latestErr: os.ErrPermission}
+	status, resp := doJSON(t, env.echo, http.MethodGet, "/api/admin/backups", "")
+	require.Equal(t, http.StatusOK, status)
+	data := resp["data"].(map[string]any)
+	require.Len(t, data["items"], 1)
+	require.Equal(t, true, data["has_backup"])
+	at, err := time.Parse(time.RFC3339, created["data"].(map[string]any)["created_at"].(string))
+	require.NoError(t, err)
+	require.Equal(t, at.Local().Format("2006-01-02 15:04"), data["last_backup_at"])
 }
 
 func TestAdminHealth(t *testing.T) {

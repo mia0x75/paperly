@@ -6,6 +6,7 @@
     </div>
 
     <ErrorState v-if="error !== ''" :message="error" retry-label="重试" @retry="loadAll" />
+    <p v-if="summaryError" role="alert" class="text-sm">存储监控加载失败：{{ summaryError }}</p>
     <div v-else-if="loading && !summary" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <div v-for="i in 4" :key="i" class="bg-muted animate-pulse h-16 rounded-lg" />
     </div>
@@ -34,11 +35,13 @@
         </div>
         <div class="rounded-lg border p-4">
           <dt class="text-muted-foreground text-sm font-normal">上次备份</dt>
-          <dd class="mt-1 text-base font-semibold">{{ backups.last_backup_at || "从未备份" }}</dd>
+          <dd class="mt-1 text-base font-semibold">{{ backups?.last_backup_at || summary.database.last_backup_at || (backups?.total === 0 ? "从未备份" : "—") }}</dd>
           <p class="text-muted-foreground mt-1 text-sm font-normal">本地保留最近 7 份历史快照</p>
         </div>
       </dl>
+    </template>
 
+    <template v-if="backups">
       <!-- Mobile: two equal-width buttons side by side (grid-cols-2); desktop: inline row. -->
       <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
         <Button variant="outline" class="w-full sm:w-auto" icon="download" :loading="backingUp" @click="createBackup">
@@ -118,7 +121,8 @@ import type { MetricsSummary } from "../../api/types";
  * is fabricated into the UI (better one fewer cell than a fake reading).
  */
 const summary = ref<MetricsSummary | null>(null);
-const backups = ref<BackupList>({ items: [], total: 0, last_backup_at: "", has_backup: false });
+const summaryError = ref("");
+const backups = ref<BackupList | null>(null);
 const loading = ref(false);
 const backingUp = ref(false);
 const backupNotice = ref("");
@@ -179,15 +183,17 @@ async function loadAll(): Promise<void> {
   loading.value = true;
   backupNotice.value = "";
   error.value = "";
-  try {
-    const [m, b] = await Promise.all([metricsApi.summary(), settingsApi.backups()]);
-    summary.value = m;
-    backups.value = b;
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
-  } finally {
-    loading.value = false;
-  }
+  summaryError.value = "";
+  await Promise.all([
+    metricsApi.summary().then(m => { summary.value = m; }).catch(e => {
+      summary.value = null;
+      summaryError.value = e instanceof Error ? e.message : String(e);
+    }),
+    settingsApi.backups().then(b => { backups.value = b; }).catch(e => {
+      error.value = e instanceof Error ? e.message : String(e);
+    }),
+  ]);
+  loading.value = false;
 }
 
 async function createBackup(): Promise<void> {

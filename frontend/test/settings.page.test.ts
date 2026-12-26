@@ -155,6 +155,21 @@ const suite: TestSuite = {
       assertIncludes(r.text, "仅数据库 15.0 MB", "旧接口不应把数据库大小标为总大小");
     }],
 
+    ["监控摘要失败仍可下载快照", async () => {
+      const items = [{ ...BACKUPS.items[0], total_bytes: 20 * 1024 * 1024 }];
+      const r = await mountPage(StoragePage, {
+        path: "/storage", responses: { ...RESPONSES,
+          "/api/metrics/summary": { code: 50001, message: "监控不可用" },
+          "/api/admin/backups": { ...BACKUPS, items },
+        },
+      });
+      await flush();
+      assertIncludes(r.text, "监控不可用", "显示摘要错误");
+      clickButton(r.doc, "下载");
+      await flush();
+      assert(r.calls.some(c => c.url.endsWith("/download")), "摘要错误不影响下载");
+    }],
+
     ["快照展示含图片的未压缩总大小", async () => {
       const items = [{ ...BACKUPS.items[0], total_bytes: 20 * 1024 * 1024 }];
       const r = await mountPage(StoragePage, {

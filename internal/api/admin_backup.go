@@ -2,10 +2,12 @@ package api
 
 import (
 	"errors"
+	"log/slog"
+	"net/http"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v5"
-	"net/http"
 
 	"paperly/internal/api/dto"
 	"paperly/internal/backup"
@@ -60,7 +62,13 @@ func (h *AdminHandler) ListBackups(c *echo.Context) error {
 	}
 	lastAt, has, err := h.backup.LastBackupAt(c.Request().Context())
 	if err != nil {
-		return fail(c, CodeInternal, "failed to read latest backup time", err.Error())
+		slog.WarnContext(c.Request().Context(), "failed to read latest backup time", "error", err)
+		has = false
+		if len(items) > 0 {
+			// List returns the newest published manifest first.
+			lastAt, err = time.Parse(time.RFC3339, items[0].CreatedAt)
+			has = err == nil
+		}
 	}
 	return ok(c, dto.NewBackupListResponse(items, lastAt, has))
 }
