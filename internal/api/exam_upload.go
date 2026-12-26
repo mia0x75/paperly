@@ -68,11 +68,19 @@ func (h *ExamHandler) Upload(c *echo.Context) error {
 		pages = append(pages, pf)
 	}
 
+	grade, err := optIntForm(c, "grade")
+	if err != nil {
+		return fail(c, CodeValidation, "invalid grade", c.FormValue("grade"))
+	}
+	examType, err := optIntForm(c, "exam_type")
+	if err != nil {
+		return fail(c, CodeValidation, "invalid exam_type", c.FormValue("exam_type"))
+	}
 	req := service.UploadExamReq{
 		Pages:      pages,
 		Title:      optFormValue(c, "title"),
-		Grade:      optIntForm(c, "grade"),
-		ExamType:   optIntForm(c, "exam_type"),
+		Grade:      grade,
+		ExamType:   examType,
 		ExamDate:   optFormValue(c, "exam_date"),
 		Summary:    optFormValue(c, "summary"),
 		UploadedBy: domain.UploadedByParent,

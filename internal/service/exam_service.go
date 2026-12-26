@@ -67,7 +67,7 @@ type UploadExamReq struct {
 	Title         *string    // exam title; the frontend pre-fills via genTitle, editable or empty
 	SubjectID     *int64
 	Grade         *int    // 1~12
-	ExamType      *int    // enum, 0 or a valid value
+	ExamType      *int    // nil or a valid exam type
 	ExamDate      *string // "YYYY-MM-DD"
 	KidID         *int64  // attribution; NULL = unattributed
 	UploadedBy    int     // 1=parent 2=kid (decided by the handler from identity)
@@ -86,6 +86,16 @@ type UpdateExamReq struct {
 	SummarySource *int
 }
 
+func validateGradeAndExamType(grade, examType *int) error {
+	if grade != nil && (*grade < domain.GradeMin || *grade > domain.GradeMax) {
+		return fmt.Errorf("%w: grade must be %d-%d", domain.ErrInvalidInput, domain.GradeMin, domain.GradeMax)
+	}
+	if examType != nil && !domain.ValidExamType(*examType) {
+		return fmt.Errorf("%w: invalid exam_type: %d", domain.ErrInvalidInput, *examType)
+	}
+	return nil
+}
+
 // Upload uploads an exam: validate → stage pages and hash → INSERT exams → move
 // files → INSERT pages. The exam row and the page rows share one transaction: any
 // failure rolls the rows back and removes written files, leaving neither orphan page
@@ -98,8 +108,8 @@ func (s *ExamService) Upload(ctx context.Context, req UploadExamReq) (*domain.Ex
 	if len(req.Pages) > MaxUploadPages {
 		return nil, 0, fmt.Errorf("%w: no more than %d pages per upload", domain.ErrInvalidInput, MaxUploadPages)
 	}
-	if req.Grade != nil && (*req.Grade < domain.GradeMin || *req.Grade > domain.GradeMax) {
-		return nil, 0, fmt.Errorf("%w: grade must be %d-%d", domain.ErrInvalidInput, domain.GradeMin, domain.GradeMax)
+	if err := validateGradeAndExamType(req.Grade, req.ExamType); err != nil {
+		return nil, 0, err
 	}
 	if err := validateAttribution(req.KidID); err != nil {
 		return nil, 0, err
@@ -308,8 +318,8 @@ func (s *ExamService) Update(ctx context.Context, id int64, req UpdateExamReq) (
 		return nil, err
 	}
 
-	if req.Grade != nil && (*req.Grade < domain.GradeMin || *req.Grade > domain.GradeMax) {
-		return nil, fmt.Errorf("%w: grade must be %d-%d", domain.ErrInvalidInput, domain.GradeMin, domain.GradeMax)
+	if err := validateGradeAndExamType(req.Grade, req.ExamType); err != nil {
+		return nil, err
 	}
 	if err := validateAttribution(req.KidID); err != nil {
 		return nil, err

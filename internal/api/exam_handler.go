@@ -87,17 +87,16 @@ func optFormValue(c *echo.Context, name string) *string {
 	return &v
 }
 
-// optIntForm reads an integer form parameter; empty or invalid returns nil.
-func optIntForm(c *echo.Context, name string) *int {
-	v := strings.TrimSpace(c.FormValue(name))
-	if v == "" {
-		return nil
+func optIntForm(c *echo.Context, name string) (*int, error) {
+	v := optFormValue(c, name)
+	if v == nil {
+		return nil, nil
 	}
-	n, err := strconv.Atoi(v)
+	n, err := strconv.Atoi(*v)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("invalid %s: %w", name, err)
 	}
-	return &n
+	return &n, nil
 }
 
 // Default and range of the list pagination limit. Out-of-range values are always
@@ -181,23 +180,10 @@ func optExamTypeQuery(c *echo.Context) (*int, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid exam_type: %s", raw)
 	}
-	if !isValidExamType(n) {
+	if !domain.ValidExamType(n) {
 		return nil, fmt.Errorf("exam_type out of range: %d", n)
 	}
 	return &n, nil
-}
-
-// isValidExamType reports whether t is a valid exam_type enum value (the full
-// domain.ExamType* set).
-func isValidExamType(t int) bool {
-	switch t {
-	case domain.ExamTypeWeekly, domain.ExamTypeMonthly, domain.ExamTypeMidterm,
-		domain.ExamTypeFinal, domain.ExamTypeMock, domain.ExamTypeSpecial,
-		domain.ExamTypeOther:
-		return true
-	default:
-		return false
-	}
 }
 
 // intParam reads an integer query parameter, falling back to the default when invalid or missing.

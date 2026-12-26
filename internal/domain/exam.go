@@ -29,6 +29,16 @@ const (
 	ExamTypeOther   = 99
 )
 
+func ValidExamType(t int) bool {
+	switch t {
+	case ExamTypeWeekly, ExamTypeMonthly, ExamTypeMidterm, ExamTypeFinal,
+		ExamTypeMock, ExamTypeSpecial, ExamTypeOther:
+		return true
+	default:
+		return false
+	}
+}
+
 // SummarySource records where an exam's summary text came from (summary_source is nullable:
 // a nil summary has no source).
 type SummarySource int

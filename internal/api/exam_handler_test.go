@@ -283,6 +283,26 @@ func uploadMultipartMulti(t *testing.T, e *echo.Echo, target string, files []fil
 	return rec.Code, parsed
 }
 
+func TestAPIExamRejectsInvalidNumbers(t *testing.T) {
+	for _, fields := range []map[string]string{
+		{"grade": "abc"}, {"exam_type": "abc"}, {"exam_type": "7"}, {"exam_type": "0"},
+	} {
+		status, _ := uploadMultipart(t, newPaperTestServer(t), "/api/exams/upload", "a.png", pngDoc("invalid"), fields)
+		if status != http.StatusBadRequest {
+			t.Errorf("upload %v: got %d, want 400", fields, status)
+		}
+	}
+
+	e := newPaperTestServer(t)
+	status, resp := uploadMultipart(t, e, "/api/exams/upload", "a.png", pngDoc("valid"), map[string]string{"exam_type": "99"})
+	require.Equal(t, http.StatusOK, status)
+	url := "/api/exams/" + itoa(int(resp["data"].(map[string]any)["id"].(float64)))
+	status, _ = doJSON(t, e, http.MethodPut, url, `{"exam_type":7}`)
+	require.Equal(t, http.StatusBadRequest, status)
+	_, resp = doJSON(t, e, http.MethodGet, url, "")
+	require.EqualValues(t, 99, resp["data"].(map[string]any)["exam_type"])
+}
+
 func TestAPIUploadExamSuccess(t *testing.T) {
 	e := newPaperTestServer(t)
 	status, resp := uploadMultipart(t, e, "/api/exams/upload", "期中.png",
