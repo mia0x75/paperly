@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -21,8 +22,8 @@ func TestRunUnitRetriesOnlyStateWrite(t *testing.T) {
 		result error
 	}{{"finish", nil}, {"skip", skip("obsolete")}, {"fail", errors.New("offline")}} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, failures := range []int{1, 10} {
-				store := &fakeTaskStore{writeErrors: failures}
+			synctest.Test(t, func(t *testing.T) {
+				store := &fakeTaskStore{writeErrors: 3}
 				var logs bytes.Buffer
 				deps := Deps{Tasks: store, Log: slog.New(slog.NewTextHandler(&logs, nil))}
 				calls := 0
@@ -31,13 +32,8 @@ func TestRunUnitRetriesOnlyStateWrite(t *testing.T) {
 					return tc.result
 				})
 				require.Equal(t, 1, calls)
-				if failures == 10 {
-					require.Contains(t, logs.String(), "database busy")
-					require.NotContains(t, logs.String(), "level=INFO")
-					require.Equal(t, 3, store.writes)
-					continue
-				}
-				require.Equal(t, 2, store.writes)
+				require.Contains(t, logs.String(), "database busy")
+				require.Equal(t, 4, store.writes)
 				switch tc.name {
 				case "finish":
 					require.Equal(t, []int64{7}, store.finished)
@@ -46,9 +42,23 @@ func TestRunUnitRetriesOnlyStateWrite(t *testing.T) {
 				case "fail":
 					require.Equal(t, failCall{"offline", true}, store.failed[7])
 				}
-			}
+			})
 		})
 	}
+}
+
+func TestShutdownInterruptsResultBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+		defer cancel()
+		store := &fakeTaskStore{queue: []*domain.Task{{ID: 1, Kind: 99}}, writeErrors: 10}
+		deps := testDeps()
+		deps.Tasks = store
+		start := time.Now()
+		Run(ctx, deps)
+		require.Equal(t, time.Millisecond, time.Since(start))
+		require.Equal(t, 1, store.writes)
+	})
 }
 
 // One queue drained in one go—backup done, gaps/unknown kinds skipped, then one

@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -75,11 +76,15 @@ func TestBackupUnpersistedResultDoesNotNotify(t *testing.T) {
 	for _, result := range []error{nil, errBackupFailed} {
 		notifier := &fakeNotifier{}
 		deps := testDeps()
-		deps.Tasks = &fakeTaskStore{writeErrors: 10}
+		store := &fakeTaskStore{writeErrors: 1}
+		deps.Tasks = store
 		deps.Backup = &fakeBackup{err: result}
 		deps.Notify = notifier
 		task := &domain.Task{ID: 4, Kind: domain.TaskKindBackup, RetryCount: domain.TaskMaxRetryCount - 1}
-		runUnit(t.Context(), deps, task, handleBackup)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		runUnit(ctx, deps, task, handleBackup)
+		require.Equal(t, 1, store.writes)
 		require.Empty(t, notifier.calls)
 	}
 }

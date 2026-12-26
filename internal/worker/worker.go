@@ -148,8 +148,7 @@ func nonRetryable(err error) error { return &errNonRetryable{err} }
 //
 // Single resident goroutine: Claim → execute → set terminal state → claim the next immediately;
 // when empty it waits on a wake signal (deps.Wake) with a pollInterval fallback. Cancellation at
-// any wait point exits immediately; a task in flight is not interrupted and ends naturally as ctx
-// propagates into the business logic.
+// any wait point exits immediately; an in-flight handler and its first result write finish normally.
 func Run(ctx context.Context, deps Deps) {
 	log := deps.Log
 	if log == nil {
@@ -188,8 +187,7 @@ func Run(ctx context.Context, deps Deps) {
 				return skip(skipUnknownReason)
 			}
 		}
-		// Shutdown stops new claims; finish the current task and persist its result.
-		runUnit(context.WithoutCancel(ctx), deps, task, handler)
+		runUnit(ctx, deps, task, handler)
 	}
 }
 
@@ -199,26 +197,30 @@ func runUnit(ctx context.Context, deps Deps, task *domain.Task, handler handlerF
 
 	var sk *errSkipped
 	var nre *errNonRetryable
-	err := handler(ctx, deps, task)
+	active := context.WithoutCancel(ctx)
+	err := handler(active, deps, task)
 	retryable := !errors.As(err, &nre)
+	writeCtx := active
+	delay := 50 * time.Millisecond
 	var writeErr error
 	for attempt := 1; ; attempt++ {
 		switch {
 		case err == nil:
-			writeErr = deps.Tasks.Finish(ctx, task.ID)
+			writeErr = deps.Tasks.Finish(writeCtx, task.ID)
 		case errors.As(err, &sk):
-			writeErr = deps.Tasks.Skip(ctx, task.ID, sk.reason)
+			writeErr = deps.Tasks.Skip(writeCtx, task.ID, sk.reason)
 		default:
-			writeErr = deps.Tasks.Fail(ctx, task.ID, err.Error(), retryable)
+			writeErr = deps.Tasks.Fail(writeCtx, task.ID, err.Error(), retryable)
 		}
 		if writeErr == nil {
 			break
 		}
-		if attempt == 3 || errors.Is(writeErr, domain.ErrNotFound) || ctx.Err() != nil {
-			log.Error("failed to persist task result", "attempts", attempt, "err", writeErr, "handler_error", err)
+		log.Error("failed to persist task result", "attempts", attempt, "err", writeErr, "handler_error", err)
+		if errors.Is(writeErr, domain.ErrNotFound) || !waitIdle(ctx, nil, delay) {
 			return
 		}
-		time.Sleep(50 * time.Millisecond)
+		writeCtx = ctx
+		delay = min(2*delay, pollInterval)
 	}
 	switch {
 	case err == nil:
@@ -234,7 +236,7 @@ func runUnit(ctx context.Context, deps Deps, task *domain.Task, handler handlerF
 		}
 	}
 	if task.Kind == domain.TaskKindBackup {
-		notifyBackup(ctx, deps, task, err)
+		notifyBackup(active, deps, task, err)
 	}
 }
 
