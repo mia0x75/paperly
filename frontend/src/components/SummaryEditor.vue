@@ -147,7 +147,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { EditorContent, useEditor } from "@tiptap/vue-3";
 import StarterKit from "@tiptap/starter-kit";
 import Button from "./ui/Button.vue";
@@ -157,36 +157,12 @@ import Icon from "./Icon.vue";
  * SummaryEditor -- Tiptap rich-text editor for appending one signed summary segment.
  *
  * StarterKit without horizontalRule: a rule would mimic a segment separator and break
- * the split-by-marker model. Toolbar active flags track via editor events — the Vue
- * binding's shallowRef doesn't re-render on transactions.
+ * the split-by-marker model.
  */
 const props = defineProps<{ submitting?: boolean }>();
 const emit = defineEmits<{ submit: [html: string] }>();
 
-const active = reactive({ heading: false, bold: false, italic: false, bulletList: false, orderedList: false });
-const editorVersion = ref(0);
-const headingMenuOpen = ref(false);
-
-function refresh(): void {
-  const e = editor.value;
-  if (!e) return;
-  active.heading = e.isActive("heading", { level: 1 }) || e.isActive("heading", { level: 2 }) || e.isActive("heading", { level: 3 }) || e.isActive("heading", { level: 4 });
-  active.bold = e.isActive("bold");
-  active.italic = e.isActive("italic");
-  active.bulletList = e.isActive("bulletList");
-  active.orderedList = e.isActive("orderedList");
-  editorVersion.value++;
-}
-
-function toggleHeadingMenu(): void {
-  headingMenuOpen.value = !headingMenuOpen.value;
-}
-
-function setHeading(level: 2 | 3 | 4): void {
-  if (!editor.value) return;
-  editor.value.chain().focus().setHeading({ level }).run();
-  headingMenuOpen.value = false;
-}
+const hasContent = ref(false);
 
 const editor = useEditor({
   extensions: [StarterKit.configure({ horizontalRule: false })],
@@ -194,18 +170,16 @@ const editor = useEditor({
   editorProps: {
     attributes: { class: "summary-content min-h-24 focus:outline-none" },
   },
-  onSelectionUpdate: refresh,
-  onTransaction: refresh,
+  onUpdate: ({ editor }) => {
+    hasContent.value = !editor.isEmpty;
+  },
 });
 
 watch([editor, () => props.submitting], ([instance, submitting]) => {
   instance?.setEditable(!submitting, false);
 });
 
-const canSubmit = computed(() => {
-  void editorVersion.value;
-  return !props.submitting && editor.value !== undefined && !editor.value.isEmpty;
-});
+const canSubmit = computed(() => !props.submitting && hasContent.value);
 
 function submit(): void {
   if (!canSubmit.value || !editor.value) return;
@@ -215,7 +189,6 @@ function submit(): void {
 /** Reset the editor (parent calls after a successful append). */
 function clear(): void {
   editor.value?.commands.clearContent(true);
-  refresh();
 }
 
 defineExpose({ clear });

@@ -147,14 +147,18 @@ const suite: TestSuite = {
         },
       });
       const { editor } = r.doc.querySelector(".ProseMirror") as unknown as { editor: import("@tiptap/vue-3").Editor };
+      const submit = findButton(r.doc, "追加总结") as HTMLButtonElement;
+      assert(submit.disabled, "空总结不能提交");
       editor.commands.setContent("<p>新总结</p>");
       await nextTick();
+      assert(!submit.disabled, "输入后可以提交");
       const remove = () => r.doc.querySelectorAll<import("happy-dom").HTMLButtonElement>('button[aria-label="删除该条总结"]');
-      clickButton(r.doc, "追加总结");
+      submit.click();
       remove()[0]!.click();
       await flush();
       assertEqual(r.calls.filter(c => c.method === "DELETE").length, 0, "追加中不能删除");
       assertEqual(remove().length, 2, "追加成功");
+      assert(submit.disabled, "追加成功清空后不能再次提交");
       remove()[0]!.click();
       remove()[1]!.click();
       await flush();
