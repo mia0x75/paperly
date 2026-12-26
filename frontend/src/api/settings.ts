@@ -64,8 +64,8 @@ export const settingsApi = {
   tasks(params?: { status?: number; cursor?: number; limit?: number }): Promise<TaskListResponse> {
     return apiGet<TaskListResponse>("/tasks", params);
   },
-  task(id: number): Promise<TaskDetail> {
-    return apiGet<TaskDetail>(`/tasks/${id}`);
+  task(id: number, timeoutMs?: number): Promise<TaskDetail> {
+    return apiGet<TaskDetail>(`/tasks/${id}`, undefined, timeoutMs);
   },
   retryTask(id: number): Promise<TaskDetail> {
     return apiPost<TaskDetail>(`/tasks/${id}/retry`);

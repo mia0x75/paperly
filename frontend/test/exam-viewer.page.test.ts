@@ -1192,6 +1192,30 @@ const suite: TestSuite = {
       assertEqual(r.errors.length, 0, `不应有未捕获异常：${r.errors.join(" | ")}`);
     }],
 
+    ["慢请求耗尽一分钟后停止轮询", async () => {
+      const r = await mountViewer();
+      clickButton(r.doc, "编辑试卷页");
+      await flush();
+      clickTitle(r.doc, "下移");
+      await flush();
+      viewerResponses["/api/exams/5"] = { ...EXAM, reorder_status: 1 };
+      const fetch = globalThis.fetch, now = Date.now;
+      let elapsed = 0;
+      Date.now = () => now() + elapsed;
+      globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+        if (String(args[0]).endsWith("/exams/5")) elapsed += 65_000;
+        return fetch(...args);
+      }) as typeof fetch;
+      try {
+        clickButton(r.doc, "保存");
+        await flush();
+        assertIncludes(r.text, "未在 1 分钟内完成", "请求耗时计入总时限");
+        assertEqual(elapsed, 65_000, "超时后不再请求详情");
+      } finally {
+        Date.now = now;
+        globalThis.fetch = fetch;
+      }
+    }],
     ["任务进行中：乐观重绘 + 处理中提示，轮询完成后换成服务器真相", async () => {
       const r = await mountViewer();
       await flush();

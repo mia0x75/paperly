@@ -295,7 +295,7 @@ import SummaryView from "../components/SummaryView.vue";
 import Select from "../components/ui/Select.vue";
 import DatePicker from "../components/ui/DatePicker.vue";
 import { examApi } from "../api/exam";
-import { fetchBlob } from "../api/client";
+import { DEFAULT_TIMEOUT_MS, fetchBlob } from "../api/client";
 import { usePageThumbnail } from "../lib/usePageThumbnail";
 import { settingsApi } from "../api/settings";
 import { subjectApi, type Subject } from "../api/subject";
@@ -710,9 +710,8 @@ async function restore(): Promise<void> {
 
 // ---------- Page-level ops: submit -> optimistic update -> poll detail until the task completes ----------
 
-/** Poll every 2s x 30 (60s): covers the worker's 30s fetch cycle + headroom. */
+/** Include request time in the minute, then allow up to 5s for reconciliation. */
 const PAGES_OPS_POLL_MS = 2000;
-const PAGES_OPS_MAX_ATTEMPTS = 30;
 
 function sleepOps(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -834,18 +833,19 @@ async function pollPagesOps(
   local?: { expected: readonly (number | string)[]; originalIds: ReadonlySet<number> },
 ): Promise<void> {
   const me = ++pagesOpsSeq;
-  for (
-    let attempt = 0;
-    attempt < PAGES_OPS_MAX_ATTEMPTS && pagesOpsSeq === me && pagesOpsPending.value;
-    attempt += 1
-  ) {
-    if (attempt > 0 || !local) await sleepOps(PAGES_OPS_POLL_MS);
+  const deadline = Date.now() + 60_000;
+  let immediate = !!local;
+  while (pagesOpsSeq === me && pagesOpsPending.value && Date.now() < deadline) {
+    if (!immediate) await sleepOps(Math.min(PAGES_OPS_POLL_MS, deadline - Date.now()));
+    immediate = false;
     if (pagesOpsSeq !== me || !pagesOpsPending.value) return;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
     let detail: ExamDetail;
     try {
-      detail = await examApi.get(id);
+      detail = await examApi.get(id, Math.min(DEFAULT_TIMEOUT_MS, remaining));
     } catch {
-      continue; // Network jitter continues by tick without resetting the tick; the count keeps advancing, the 60s cap unchanged.
+      continue;
     }
     if (pagesOpsSeq !== me) return;
     if (moving(detail)) continue;
@@ -858,19 +858,19 @@ async function pollPagesOps(
       return;
     }
   }
-  if (pagesOpsSeq === me && pagesOpsPending.value) await pagesOpsTimeout(me, !!local);
+  if (pagesOpsSeq === me && pagesOpsPending.value) await pagesOpsTimeout(me, !!local, deadline + 5000);
 }
 
 /**
  * pagesOpsTimeout — 60s without target state: query the task once for the reason,
  * always roll back (timeout ≠ failure, no direct error).
  */
-async function pagesOpsTimeout(me: number, local: boolean): Promise<void> {
+async function pagesOpsTimeout(me: number, local: boolean, deadline: number): Promise<void> {
   let hint = "";
-  if (local && !isKid.value) {
+  if (local && !isKid.value && Date.now() < deadline) {
     // /api/tasks is requireParent: kid side would 40100-kick, so it only rolls back.
     try {
-      const task = await settingsApi.task(pagesOpsTaskId);
+      const task = await settingsApi.task(pagesOpsTaskId, Math.min(2000, deadline - Date.now()));
       if (task.status === TASK_STATUS.failed) hint = `：${task.last_error}`;
     } catch {
       // A failed task-detail fetch doesn't block the rollback.
@@ -879,10 +879,13 @@ async function pagesOpsTimeout(me: number, local: boolean): Promise<void> {
   let rolledBack = false;
   try {
     if (me !== pagesOpsSeq) return;
-    const detail = await examApi.get(id);
-    if (me !== pagesOpsSeq) return;
-    adoptServer(detail, true);
-    rolledBack = true;
+    const remaining = deadline - Date.now();
+    if (remaining > 0) {
+      const detail = await examApi.get(id, remaining);
+      if (me !== pagesOpsSeq) return;
+      adoptServer(detail, true);
+      rolledBack = true;
+    }
   } catch {
     // Detail unreachable too: keep the optimistic view, prompt manual refresh.
   }

@@ -35,8 +35,8 @@ export const examApi = {
   }): Promise<ExamListResponse> {
     return apiGet<ExamListResponse>("/exams", params);
   },
-  get(id: number): Promise<ExamDetail> {
-    return apiGet<ExamDetail>(`/exams/${id}`);
+  get(id: number, timeoutMs?: number): Promise<ExamDetail> {
+    return apiGet<ExamDetail>(`/exams/${id}`, undefined, timeoutMs);
   },
   uploadMany(
     files: readonly File[],
