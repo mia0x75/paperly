@@ -667,6 +667,7 @@ const suite: TestSuite = {
     }],
 
     ["编辑弹窗：必修课锁定 + 高中切文理科自动重算学科", async () => {
+      const dictionary = Promise.withResolvers<typeof FORM_SUBJECTS>();
       // A senior-high (grade 10) science-track kid; the dictionary carries mask + mandatory.
       // Mount with dedicated responses: the form dialog needs the full 4-subject dictionary,
       // while the section list itself stays the shared 3-kid shape.
@@ -685,7 +686,7 @@ const suite: TestSuite = {
             status: 1, track: 2, created_at: "", updated_at: "",
           },
           "PUT /api/kids/10": {},
-          "GET /api/subjects": FORM_SUBJECTS,
+          "GET /api/subjects": dictionary.promise,
           "GET /api/kids": [
             { id: 10, name: "小高", grade: 10, status: 1 },
           ],
@@ -700,6 +701,12 @@ const suite: TestSuite = {
       if (!editBtn) throw new Error("应有编辑按钮");
       (editBtn as unknown as { click: () => void }).click();
       await flush();
+
+      const grade = r.doc.querySelector<HTMLButtonElement>('[role="dialog"] [role="combobox"]');
+      assert(grade?.disabled, "学科加载中禁止切换年级");
+      dictionary.resolve(FORM_SUBJECTS);
+      await flush();
+      assert(!grade?.disabled, "学科就绪后允许切换年级");
 
       // Mandatory subjects are locked (disabled checkbox + red * mark), others are free.
       const dialog = r.doc.querySelector('[role="dialog"]');

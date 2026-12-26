@@ -21,7 +21,7 @@
           <span class="text-muted-foreground">
             年级<span class="text-destructive">*</span>
           </span>
-          <Select :model-value="form.grade" :options="GRADE_OPTIONS" @update:model-value="onGradeChange" />
+          <Select :model-value="form.grade" :disabled="!subjectsReady" :options="GRADE_OPTIONS" @update:model-value="onGradeChange" />
         </label>
         <label class="flex flex-1 flex-col gap-1">
           <span class="text-muted-foreground">性别</span>
@@ -67,6 +67,7 @@
           >
             <Button
               v-for="t in TRACK_BUTTONS"
+              :disabled="!subjectsReady"
               :key="t.value"
               size="sm"
               class="h-7 px-3"
@@ -193,6 +194,7 @@ const subjects = ref<Subject[]>([]);
 const selected = ref<Set<number>>(new Set());
 const subjectsLoading = ref(false);
 const subjectsError = ref("");
+const subjectsReady = computed(() => !subjectsLoading.value && !subjectsError.value && subjects.value.length > 0);
 // Collapsed by default (the grid is the tallest block); auto-expands when loading the
 // subject list fails, so the error can never hide behind the collapsed header.
 const subjectsOpen = ref(false);
@@ -348,6 +350,6 @@ function submit(): void {
 function canSubmit(): boolean {
   if (form.name.trim() === "" || form.grade <= 0 || props.saving) return false;
   // Block submit until the dictionary loads (an empty whitelist would only surface a backend error).
-  return !subjectsLoading.value && subjectsError.value === "" && subjects.value.length > 0;
+  return subjectsReady.value;
 }
 </script>
