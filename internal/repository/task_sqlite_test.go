@@ -70,6 +70,44 @@ func TestGradeEnqueueSurvivesTaskCleanup(t *testing.T) {
 	}
 }
 
+func TestGradeEnqueueAfterClockRollback(t *testing.T) {
+	ctx, db := t.Context(), openTestDB(t)
+	id, err := NewKidRepoSQLite(db).Insert(ctx, newTestKid("小明", "test1234"))
+	require.NoError(t, err)
+	_, err = db.Write().ExecContext(ctx, `UPDATE kids SET grade_year=2025 WHERE id=?`, id)
+	require.NoError(t, err)
+	r := NewTaskRepoSQLite(db)
+	for i, year := range []int{2030, 2026, 2026} {
+		ok, err := r.InsertGradeOnce(ctx, id, year, &domain.Task{Kind: domain.TaskKindAdvanceGrade,
+			Detail: fmt.Sprintf(`{"kid_id":%d,"enrolled_year":%d}`, id, year)})
+		require.NoError(t, err)
+		require.Equal(t, i < 2, ok)
+	}
+	cur, err := NewMaintenanceCursorRepoSQLite(db).Get(ctx, fmt.Sprintf("advance_grade:%d", id))
+	require.NoError(t, err)
+	require.EqualValues(t, 2026, cur.LastID)
+}
+
+func TestGradeEnqueueAfterClockSkip(t *testing.T) {
+	ctx, db := t.Context(), openTestDB(t)
+	id, err := NewKidRepoSQLite(db).Insert(ctx, newTestKid("小明", "test1234"))
+	require.NoError(t, err)
+	r := NewTaskRepoSQLite(db)
+	year := domain.CurrentSchoolYear(time.Now()) + 1
+	task := &domain.Task{Kind: domain.TaskKindAdvanceGrade, Detail: fmt.Sprintf(`{"kid_id":%d,"enrolled_year":%d}`, id, year)}
+	ok, err := r.InsertGradeOnce(ctx, id, year, task)
+	require.NoError(t, err)
+	require.True(t, ok)
+	claimed, err := r.Claim(ctx)
+	require.NoError(t, err)
+	require.NoError(t, r.Skip(ctx, claimed.ID, "grade year not due"))
+	for _, want := range []bool{true, false} {
+		ok, err = r.InsertGradeOnce(ctx, id, year, task)
+		require.NoError(t, err)
+		require.Equal(t, want, ok)
+	}
+}
+
 func TestGradeEnqueueAfterRetryLimit(t *testing.T) {
 	ctx, db := t.Context(), openTestDB(t)
 	r, kids := NewTaskRepoSQLite(db), NewKidRepoSQLite(db)

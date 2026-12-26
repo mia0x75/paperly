@@ -174,22 +174,21 @@ func (r *TaskRepoSQLite) InsertBackupOnce(ctx context.Context, day int, task *do
 }
 
 // InsertGradeOnce keeps the enqueue cursor even after finished tasks are cleared.
-// For the same year, recover an overdue enrollment if all matching attempts
-// exhausted their retries or have already aged out of the queue.
+// For the same year or after clock rollback, recover an overdue enrollment if all matching attempts
+// were skipped, exhausted their retries or have already aged out of the queue.
 func (r *TaskRepoSQLite) InsertGradeOnce(ctx context.Context, kidID int64, year int, task *domain.Task) (bool, error) {
 	return r.insertWithCursor(ctx, task, `INSERT INTO cursors(task_name,last_id,last_run_at)
 			VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT(task_name) DO UPDATE SET
 			last_id=excluded.last_id,last_run_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
 			WHERE cursors.last_id < excluded.last_id OR (
-				cursors.last_id = excluded.last_id
-				AND EXISTS (SELECT 1 FROM kids WHERE id=? AND status=? AND grade_year>0 AND grade_year<?)
+				EXISTS (SELECT 1 FROM kids WHERE id=? AND status=? AND grade_year>0 AND grade_year<?)
 				AND NOT EXISTS (
-					SELECT 1 FROM tasks WHERE kind=? AND (status<>? OR retry_count<?)
+					SELECT 1 FROM tasks WHERE kind=? AND status<>? AND (status<>? OR retry_count<?)
 					AND CASE WHEN json_valid(detail) THEN
 						json_extract(detail,'$.kid_id')=? AND json_extract(detail,'$.enrolled_year')=? END
 				)
 			)`, fmt.Sprintf("advance_grade:%d", kidID), year, kidID, domain.KidStatusActive, year,
-		domain.TaskKindAdvanceGrade, domain.TaskStatusFailed, domain.TaskMaxRetryCount, kidID, year)
+		domain.TaskKindAdvanceGrade, domain.TaskStatusSkipped, domain.TaskStatusFailed, domain.TaskMaxRetryCount, kidID, year)
 }
 
 func (r *TaskRepoSQLite) insertWithCursor(ctx context.Context, task *domain.Task, query string, args ...any) (bool, error) {
