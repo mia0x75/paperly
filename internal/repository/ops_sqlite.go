@@ -2,16 +2,19 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/jmoiron/sqlx"
 
 	"paperly/internal/domain"
+	"paperly/internal/storage"
 )
 
 type OpsRepoSQLite struct {
@@ -124,34 +127,69 @@ func (r *OpsRepoSQLite) CheckBackupPages(ctx context.Context, path string, check
 		return err
 	}
 	defer func() { _ = conn.Close() }()
-	// Exhausted reorders remain for manual recovery. Still verify every page below.
-	var taskID int64
-	if err := conn.GetContext(ctx, &taskID, `SELECT COALESCE(MIN(id),0) FROM tasks
-		WHERE kind=? AND status<>? AND NOT (status=? AND retry_count>=?)`,
-		domain.TaskKindReorderPages, domain.TaskStatusDone, domain.TaskStatusFailed, domain.TaskMaxRetryCount); err != nil {
+	// Staging is excluded from backups. An exhausted job is safe only if all
+	// intended rows have landed, including replacements absent from the old exam.
+	var jobs []domain.Task
+	if err := conn.SelectContext(ctx, &jobs, `SELECT id,status,retry_count,detail FROM tasks WHERE kind=? AND status<>?`,
+		domain.TaskKindReorderPages, domain.TaskStatusDone); err != nil {
 		return fmt.Errorf("check page reorder: %w", err)
 	}
-	if taskID != 0 {
-		return fmt.Errorf("unfinished page reorder (task %d); retry backup after reorder completes", taskID)
+	plans := make(map[int64]storage.ReorderPagesDetail)
+	remaining := 0
+	for _, job := range jobs {
+		var plan storage.ReorderPagesDetail
+		if job.Status != domain.TaskStatusFailed || job.RetryCount < domain.TaskMaxRetryCount ||
+			json.Unmarshal([]byte(job.Detail), &plan) != nil || plan.ExamID <= 0 || len(plan.FinalOrder) == 0 {
+			return fmt.Errorf("unfinished page reorder (task %d); retry backup after reorder completes", job.ID)
+		}
+		plans[plan.ExamID] = plan
+		remaining += len(plan.FinalOrder)
 	}
-	if check == nil {
+	if check == nil && remaining == 0 {
 		return nil
 	}
-	rows, err := conn.QueryContext(ctx, `SELECT exam_id, page_index, file_path, sha256 FROM pages`)
+	rows, err := conn.QueryContext(ctx, `SELECT id, exam_id, page_index, file_path, sha256 FROM pages`)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var p domain.Page
-		if err := rows.Scan(&p.ExamID, &p.PageIndex, &p.FilePath, &p.SHA256); err != nil {
+		if err := rows.Scan(&p.ID, &p.ExamID, &p.PageIndex, &p.FilePath, &p.SHA256); err != nil {
 			return err
 		}
-		if err := check(p); err != nil {
-			return err
+		if plan, ok := plans[p.ExamID]; ok {
+			if !matchesReorder(plan, p) {
+				return fmt.Errorf("page reorder mismatch: exam %d page %d", p.ExamID, p.PageIndex)
+			}
+			remaining-- // UNIQUE(exam_id, page_index) prevents double counting.
+		}
+		if check != nil {
+			if err := check(p); err != nil {
+				return err
+			}
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if remaining != 0 {
+		return fmt.Errorf("unfinished page reorder: %d missing pages", remaining)
+	}
+	return nil
+}
+
+func matchesReorder(plan storage.ReorderPagesDetail, p domain.Page) bool {
+	if p.PageIndex < 1 || p.PageIndex > len(plan.FinalOrder) {
+		return false
+	}
+	entry := plan.FinalOrder[p.PageIndex-1]
+	if index, ok := strings.CutPrefix(entry, "new_"); ok {
+		n, err := strconv.Atoi(index)
+		return err == nil && n >= 0 && n < len(plan.TempFiles) && plan.TempFiles[n].SHA256 == p.SHA256
+	}
+	id, err := strconv.ParseInt(entry, 10, 64)
+	return err == nil && id == p.ID
 }
 
 // Main DB file size only (health check item 1); excludes -wal / -shm side files, which may

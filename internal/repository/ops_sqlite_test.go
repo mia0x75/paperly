@@ -17,8 +17,19 @@ func TestBackupReorderRetryLimit(t *testing.T) {
 	ctx, db := t.Context(), openTestDB(t)
 	ops := NewOpsRepoSQLite(db)
 	dest := filepath.Join(t.TempDir(), "snapshot.db")
-	task := &domain.Task{Kind: domain.TaskKindReorderPages, Status: domain.TaskStatusFailed, RetryCount: domain.TaskMaxRetryCount, Detail: "{}"}
+	_, err := db.Write().Exec(`INSERT INTO exams(id, uploaded_by) VALUES (1,1)`)
+	require.NoError(t, err)
+	task := &domain.Task{Kind: domain.TaskKindReorderPages, Status: domain.TaskStatusFailed, RetryCount: domain.TaskMaxRetryCount,
+		Detail: `{"exam_id":1,"final_order":["new_0"],"temp_files":[{"sha256":"expected"}]}`}
 	id, err := NewTaskRepoSQLite(db).Insert(ctx, task)
+	require.NoError(t, err)
+	require.NoError(t, ops.VacuumInto(ctx, dest))
+	require.ErrorContains(t, ops.CheckBackupPages(ctx, dest, nil), "reorder")
+	_, err = db.Write().Exec(`INSERT INTO pages(exam_id,page_index,file_path,sha256) VALUES (1,1,'page.webp','wrong')`)
+	require.NoError(t, err)
+	require.NoError(t, ops.VacuumInto(ctx, dest))
+	require.ErrorContains(t, ops.CheckBackupPages(ctx, dest, nil), "reorder")
+	_, err = db.Write().Exec(`UPDATE pages SET sha256='expected' WHERE exam_id=1`)
 	require.NoError(t, err)
 	require.NoError(t, ops.VacuumInto(ctx, dest))
 	require.NoError(t, ops.CheckBackupPages(ctx, dest, nil))
