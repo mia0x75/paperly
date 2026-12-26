@@ -302,7 +302,7 @@ export function apiUploadMany<T>(
  * Keep the deadline through image decoding into a Blob. Backup callers take
  * ownership of the response stream at headers, so its timer must stop then.
  */
-async function requestBytes<T>(path: string, timeoutMs: number, read: (response: Response) => T | Promise<T>): Promise<T> {
+async function requestBytes<T>(path: string, timeoutMs: number, read: (response: Response, ctrl: AbortController) => T | Promise<T>): Promise<T> {
   const headers = new Headers();
   const picked = chooseKid();
   if (picked.token !== "") headers.set("Authorization", `Bearer ${picked.token}`);
@@ -311,7 +311,7 @@ async function requestBytes<T>(path: string, timeoutMs: number, read: (response:
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const response = await fetch(`${BASE_URL}${path}`, { method: "GET", headers, signal: ctrl.signal });
-    if (response.ok) return await read(response);
+    if (response.ok) return await read(response, ctrl);
 
     let body: unknown;
     try {
@@ -337,8 +337,31 @@ async function requestBytes<T>(path: string, timeoutMs: number, read: (response:
   }
 }
 
-export function fetchBytes(path: string, timeoutMs = BLOB_TIMEOUT_MS): Promise<Response> {
-  return requestBytes(path, timeoutMs, response => response);
+export function fetchBytes(path: string, timeoutMs = BLOB_TIMEOUT_MS, idleMs = BLOB_TIMEOUT_MS): Promise<Response> {
+  return requestBytes(path, timeoutMs, (response, ctrl) => {
+    if (!response.body) return response;
+    const reader = response.body.getReader();
+    // Only time pending network reads; a slow destination can apply backpressure.
+    const body = new ReadableStream<Uint8Array>({
+      async pull(stream) {
+        const timer = setTimeout(() => {
+          stream.error(timeoutError());
+          ctrl.abort();
+          void reader.cancel().catch(() => {});
+        }, idleMs);
+        try {
+          const chunk = await reader.read();
+          if (ctrl.signal.aborted) return;
+          if (chunk.done) stream.close();
+          else stream.enqueue(chunk.value);
+        } finally {
+          clearTimeout(timer);
+        }
+      },
+      cancel(reason) { return reader.cancel(reason); },
+    });
+    return new Response(body, response);
+  });
 }
 
 export function fetchBlob(path: string, timeoutMs = BLOB_TIMEOUT_MS): Promise<Blob> {

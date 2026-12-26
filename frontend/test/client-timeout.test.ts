@@ -107,6 +107,27 @@ const suite: TestSuite = {
       assert(!aborted, "备份流不应被图片超时中断");
     }],
 
+    ["备份正文停滞时取消请求，持续传输时重置时限", async () => {
+      resetDOM();
+      for (const mode of ["pipe", "blob", "active"]) {
+        let aborted = false;
+        globalThis.fetch = (async (_: unknown, init: RequestInit) => new Response(new ReadableStream({
+          start(controller) {
+            init.signal?.addEventListener("abort", () => { aborted = true; });
+            const timer = setInterval(() => controller.enqueue(new Uint8Array([1])), 10);
+            if (mode !== "active") clearInterval(timer);
+            const end = setTimeout(() => { clearInterval(timer); controller.close(); }, 120);
+            init.signal?.addEventListener("abort", () => { clearTimeout(end); clearInterval(timer); });
+          },
+        }))) as typeof fetch;
+        const response = await fetchBytes("/backup", 500, 50);
+        const result = await (mode === "pipe" ? response.body!.pipeTo(new WritableStream()) : response.blob()).catch((e: unknown) => e);
+        assertEqual(aborted, mode !== "active", mode);
+        if (mode === "active") assert(result instanceof Blob && result.size > 0, "持续下载完成");
+        else assert(result instanceof ApiError && result.code === 60002, "正文超时提示");
+      }
+    }],
+
     ["下载备份允许服务器在发送响应头前校验十分钟", async () => {
       resetDOM();
       const timer = globalThis.setTimeout;
