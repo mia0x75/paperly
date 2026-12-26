@@ -512,6 +512,16 @@ const suite: TestSuite = {
       await flush();
       assertEqual(r.navigations.at(-1), "/exams", "打开试卷列表");
     }],
+    ["学生请求失败时提供重试并隐藏空态", async () => {
+      const r = await mountPage(HomePage, {
+        responses: { ...responses(), "/api/kids": { code: 50001, message: "学生加载失败" } },
+      });
+      assertIncludes(r.text, "学生加载失败", "错误上屏");
+      assertNotIncludes(r.text, "还没有学生档案", "隐藏空态");
+      clickButton(r.doc, "重试");
+      await flush();
+      assertEqual(r.requests.filter(u => u.includes("/api/kids")).length, 2, "重新加载学生");
+    }],
     ["没有学生时显示 hero 且不请求 dashboard", async () => {
       const r = await mountPage(HomePage, { responses: responses([], null) });
       assertIncludes(r.text, "还没有学生档案", "空态标题");

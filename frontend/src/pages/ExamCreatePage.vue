@@ -1,5 +1,7 @@
 <template>
   <div class="flex flex-col gap-6">
+    <ErrorState v-if="!isKidRoute && kidStore.error" :message="kidStore.error" retry-label="重试" @retry="loadKids" />
+    <ErrorState v-else-if="subjectError" :message="subjectError" retry-label="重试" @retry="subjectRetry++" />
     <p v-if="error" role="alert" class="border-destructive/50 bg-destructive/10 text-destructive rounded-md border px-3 py-2 text-sm">
       {{ error }}
     </p>
@@ -172,6 +174,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import ErrorState from "../components/ErrorState.vue";
 import Button from "../components/ui/Button.vue";
 import { FIELD_BASE } from "../lib/ui";
 import Icon from "../components/Icon.vue";
@@ -324,7 +327,10 @@ watch(
   },
 );
 
-watch(effectiveKidId, async (id, _, onCleanup) => {
+const subjectError = ref("");
+const subjectRetry = ref(0);
+watch([effectiveKidId, subjectRetry], async ([id], _, onCleanup) => {
+  subjectError.value = "";
   form.subjectId = 0;
   subjects.value = [];
   applyOwnerDefaults(id);
@@ -334,8 +340,8 @@ watch(effectiveKidId, async (id, _, onCleanup) => {
   try {
     const list = await subjectApi.list(undefined, undefined, id);
     if (current) subjects.value = list ?? [];
-  } catch {
-    // Keep the empty list; a failed request must never clear newer options.
+  } catch (e) {
+    if (current) subjectError.value = e instanceof Error ? e.message : String(e);
   }
 }, { immediate: true, flush: "sync" });
 
@@ -436,16 +442,12 @@ async function submit(): Promise<void> {
   }
 }
 
-onMounted(async () => {
-  try {
-    // Deep-link entry may precede the layout: ensure the kid list is ready.
-    // Kid side carries kidId in-session, no /api/kids fetch.
-    if (!isKidRoute.value && kidStore.list.length === 0) {
-      await kidStore.fetchList();
-      applyOwnerDefaults(effectiveKidId.value);
-    }
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
-  }
+async function loadKids(): Promise<void> {
+  await kidStore.fetchList();
+  applyOwnerDefaults(effectiveKidId.value);
+}
+
+onMounted(() => {
+  if (!isKidRoute.value && kidStore.list.length === 0) void loadKids();
 });
 </script>

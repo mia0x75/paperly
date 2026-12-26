@@ -4,8 +4,9 @@
          guides the user straight to creating a profile. No redirect — a redirect
          would make "click home" jump to another page for no reason and look like
          a misclick. -->
+    <ErrorState v-if="kidStore.error" :message="kidStore.error" retry-label="重试" @retry="kidStore.fetchList" />
     <EmptyState
-      v-if="showEmpty"
+      v-else-if="showEmpty"
       icon="person_add"
       title="还没有学生档案"
       description="先添加一个孩子，首页就会显示他的试卷归档与分析面板。"
@@ -21,7 +22,7 @@
     />
 
     <template v-else>
-      <ErrorState v-if="error" :message="error" @retry="load" />
+      <ErrorState v-if="error" :message="error" retry-label="重试" @retry="load" />
 
       <div
         v-else-if="dashboard"

@@ -174,6 +174,16 @@ const suite: TestSuite = {
       await flush();
       assertEqual(r.doc.querySelectorAll("img").length, 1, "恢复编辑");
     }],
+    ["科目请求失败时可重试", async () => {
+      const r = await mountPage(ExamCreatePage, {
+        path: "/exams/upload",
+        responses: { "/api/kids": KIDS, "/api/subjects": { code: 50001, message: "科目加载失败" } },
+      });
+      assertIncludes(r.text, "科目加载失败", "错误上屏");
+      (findButton(r.doc, "重试") as HTMLElement).click();
+      await flush();
+      assertEqual(r.requests.filter(u => u.includes("/api/subjects")).length, 2, "重新加载科目");
+    }],
     ["往返切换孩子时只接受最新科目响应和默认年级", async () => {
       const list = subjectApi.list;
       const pending: PromiseWithResolvers<Subject[]>[] = [];
@@ -196,6 +206,7 @@ const suite: TestSuite = {
         pending[0]!.resolve([]);
         pending[1]!.reject(new Error("旧请求失败"));
         await flush();
+        assertNotIncludes(r.text, "旧请求失败", "忽略过期错误");
         assertIncludes(selectText(r.doc, 1), "数学", "过期成功和失败都不能清空科目");
         assertIncludes(selectText(r.doc, 2), "初三", "不能覆盖当前年级");
         useKidStore().select(8);
