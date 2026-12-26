@@ -54,6 +54,19 @@ func TestKidSubjectHandlerListEmptyWhenUnconfigured(t *testing.T) {
 	require.Empty(t, decodeDataList(t, rec))
 }
 
+func TestKidSubjectHandlerRequiresExplicitList(t *testing.T) {
+	e, repo := newKidSubjectEnv(t)
+	repo.byKid[1] = []int64{1, 2, 3}
+	for _, body := range []string{`{}`, `null`, `{"subject_ids":null}`} {
+		rec := doSettingsJSON(t, e, http.MethodPut, "/api/kids/1/subjects", body)
+		require.Equal(t, http.StatusBadRequest, rec.Code, body)
+		require.ElementsMatch(t, []int64{1, 2, 3}, repo.byKid[1])
+	}
+	rec := doSettingsJSON(t, e, http.MethodPut, "/api/kids/1/subjects", `{"subject_ids":[]}`)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.ElementsMatch(t, []int64{1, 2}, repo.byKid[1])
+}
+
 func TestKidSubjectHandlerSetThenList(t *testing.T) {
 	e, _ := newKidSubjectEnv(t)
 

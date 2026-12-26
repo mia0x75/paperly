@@ -47,7 +47,7 @@ type setKidSubjectsRequest struct {
 }
 
 // Set handles PUT /api/kids/:id/subjects: replaces the kid's whitelist with the
-// posted subject ids (full replacement; an empty list clears it).
+// posted subject ids (an empty list keeps only mandatory subjects).
 func (h *KidSubjectHandler) Set(c *echo.Context) error {
 	kidID, err := parseIDParam(c)
 	if err != nil {
@@ -56,6 +56,9 @@ func (h *KidSubjectHandler) Set(c *echo.Context) error {
 	var req setKidSubjectsRequest
 	if err := c.Bind(&req); err != nil {
 		return fail(c, CodeInvalidBody, "invalid request body", err.Error())
+	}
+	if req.SubjectIDs == nil {
+		return fail(c, CodeValidation, "subject_ids must be an array", "")
 	}
 	if err := h.svc.Set(c.Request().Context(), kidID, req.SubjectIDs); err != nil {
 		return failKidSubject(c, err)
