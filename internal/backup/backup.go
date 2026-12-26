@@ -500,6 +500,8 @@ func readSnapshotManifest(dir, ts, name string) (Manifest, error) {
 	return m, nil
 }
 
+var ErrDamagedSnapshot = errors.New("damaged backup snapshot")
+
 // listBackupFiles returns validated manifests, newest first, even on partial read failures.
 func listBackupFiles(dir string) ([]Manifest, error) {
 	entries, err := os.ReadDir(dir)
@@ -522,22 +524,23 @@ func listBackupFiles(dir string) ([]Manifest, error) {
 			continue
 		}
 		n := e.Name()
-		if len(n) > len(backupFilePrefix)+3 &&
-			n[:len(backupFilePrefix)] == backupFilePrefix && n[len(n)-3:] == ".db" {
-			ts := n[len(backupFilePrefix) : len(n)-3]
-			m, err := readSnapshotManifest(dir, ts, backupFilePrefix+ts+".manifest.json")
+		if strings.HasPrefix(n, backupFilePrefix) && strings.HasSuffix(n, ".manifest.json") {
+			ts := strings.TrimSuffix(strings.TrimPrefix(n, backupFilePrefix), ".manifest.json")
+			m, err := readSnapshotManifest(dir, ts, n)
 			if err != nil {
 				recordReadError(err)
 				continue
 			}
-			st, err := e.Info()
+			st, err := os.Lstat(filepath.Join(dir, m.DBFile))
 			if err != nil || !st.Mode().IsRegular() || st.Size() != m.DBBytes {
+				failures = errors.Join(failures, fmt.Errorf("%w: %s database missing or wrong size", ErrDamagedSnapshot, m.DBFile))
 				recordReadError(err)
 				continue
 			}
 			if m.AssetsBytes > 0 {
 				assets, err := os.Lstat(filepath.Join(dir, copiedDirName("assets", ts)))
 				if err != nil || !assets.IsDir() {
+					failures = errors.Join(failures, fmt.Errorf("%w: %s assets missing", ErrDamagedSnapshot, m.DBFile))
 					recordReadError(err)
 					continue
 				}
@@ -580,7 +583,14 @@ func (s *Service) List() ([]Info, error) {
 		if err != nil {
 			failures = errors.Join(failures, err)
 		}
-		snapshots = append(snapshots, files...)
+		for _, m := range files {
+			root := filepath.Join(dir, copiedDirName("assets", m.Timestamp))
+			if err := checkAssetSize(context.Background(), root, m); err != nil {
+				failures = errors.Join(failures, fmt.Errorf("%w: %s: %w", ErrDamagedSnapshot, m.DBFile, err))
+				continue
+			}
+			snapshots = append(snapshots, m)
+		}
 	}
 	// Descending unified across tiers by creation order, not just wall-clock
 	// timestamps, so a clock rollback does not push the newest backup down.

@@ -65,7 +65,7 @@ func (h *AdminHandler) CreateBackup(c *echo.Context) error {
 // ListBackups handles GET /api/admin/backups.
 func (h *AdminHandler) ListBackups(c *echo.Context) error {
 	items, listErr := h.backup.List()
-	if listErr != nil && len(items) == 0 {
+	if listErr != nil && len(items) == 0 && !errors.Is(listErr, backup.ErrDamagedSnapshot) {
 		return fail(c, CodeInternal, "failed to read backup list", listErr.Error())
 	}
 	_, metricHas, metricErr := h.backup.LastBackupAt(c.Request().Context())

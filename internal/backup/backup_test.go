@@ -388,9 +388,19 @@ func TestListUsesCheapCheck(t *testing.T) {
 	corrupt := items[1].FileName // oldest is last in descending order
 	require.NoError(t, os.WriteFile(filepath.Join(d, corrupt), []byte("xy"), 0o600))
 	items2, err := svc.List()
-	require.NoError(t, err)
+	require.ErrorContains(t, err, corrupt)
 	require.Len(t, items2, 1, "size-mismatched snapshot is excluded by cheap check")
 	require.Equal(t, "20260927_030000", items2[0].Timestamp)
+	require.NoError(t, os.Remove(filepath.Join(d, corrupt)))
+	items2, err = svc.List()
+	require.ErrorContains(t, err, corrupt)
+	require.Len(t, items2, 1)
+	m := Manifest{Timestamp: items2[0].Timestamp, Tier: "weekly", DBFile: items2[0].FileName,
+		DBBytes: 1, AssetsBytes: 10, DBIntegrity: "ok", CreatedAt: items2[0].CreatedAt}
+	require.NoError(t, svc.writeManifest(d, m.Timestamp, &m))
+	items2, err = svc.List()
+	require.ErrorContains(t, err, m.DBFile)
+	require.Empty(t, items2)
 }
 
 func TestBackupCreateHappyPath(t *testing.T) {
@@ -781,10 +791,10 @@ func TestRetentionDoesNotLetDamagedSnapshotsDisplaceHealthyCopy(t *testing.T) {
 
 	_, statErr := os.Stat(filepath.Join(svc.backupRoot(), manifests[0].Tier, manifests[0].DBFile))
 	require.NoError(t, statErr, "oldest healthy snapshot must not be pruned")
-	_ = newest
 	items, listErr := svc.List()
-	_ = listErr
-	require.Len(t, items, 5, "cheap checks pass for all snapshots; deep damage is caught by StreamExport/retention")
+	require.ErrorIs(t, listErr, ErrDamagedSnapshot)
+	require.Len(t, items, 2)
+	require.Equal(t, newest.DBFile, items[0].FileName)
 }
 
 func TestBackupTierFailureIsIsolated(t *testing.T) {

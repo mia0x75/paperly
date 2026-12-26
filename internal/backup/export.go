@@ -90,8 +90,15 @@ func (s *Service) verifyExportAssets(ctx context.Context, dir string, m Manifest
 		return fmt.Errorf("%w: %s database integrity check failed: %s", ErrBackupNotFound, m.DBFile, integrity)
 	}
 	root := filepath.Join(dir, copiedDirName("assets", m.Timestamp))
+	if err := checkAssetSize(ctx, root, m); err != nil {
+		return err
+	}
+	return s.verifyCopiedPages(ctx, filepath.Join(dir, m.DBFile), root)
+}
+
+func checkAssetSize(ctx context.Context, root string, m Manifest) error {
 	var total int64
-	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if path == root && os.IsNotExist(err) && m.AssetsBytes == 0 {
 			return nil
 		}
@@ -113,7 +120,7 @@ func (s *Service) verifyExportAssets(ctx context.Context, dir string, m Manifest
 	if total != m.AssetsBytes {
 		return fmt.Errorf("%w: %s asset size mismatch", ErrBackupNotFound, m.DBFile)
 	}
-	return s.verifyCopiedPages(ctx, filepath.Join(dir, m.DBFile), root)
+	return nil
 }
 
 func writeExport(ctx context.Context, w io.Writer, dir string, m Manifest) error {
