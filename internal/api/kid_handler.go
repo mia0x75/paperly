@@ -30,6 +30,7 @@ type createKidRequest struct {
 	Name       string   `json:"name"`
 	Grade      int      `json:"grade"`
 	Gender     *int     `json:"gender"` // 1=male / 0=female / omitted=not set
+	Track      int      `json:"track"`
 	Pin        *string  `json:"pin"`
 	SubjectIDs *[]int64 `json:"subject_ids"`
 }
@@ -65,6 +66,7 @@ func (h *KidHandler) Create(c *echo.Context) error {
 		Name:   req.Name,
 		Grade:  req.Grade,
 		Gender: req.Gender,
+		Track:  req.Track,
 		Pin:    req.Pin,
 	}
 

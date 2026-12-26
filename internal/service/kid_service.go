@@ -30,6 +30,7 @@ func NewKidService(repo domain.KidRepository, txm domain.TxManager, subjectRepo 
 type CreateKidReq struct {
 	Name   string
 	Grade  int
+	Track  int
 	Gender *int    // optional: 1=male / 0=female / nil=unset
 	Pin    *string // optional, 4-6 digits
 }
@@ -126,6 +127,9 @@ func (s *KidService) buildNewKid(ctx context.Context, req CreateKidReq) (*domain
 	if err := validateGender(req.Gender); err != nil {
 		return nil, err
 	}
+	if err := validateTrack(req.Track); err != nil {
+		return nil, err
+	}
 	if err := s.ensureNameAvailable(ctx, name, 0); err != nil {
 		return nil, err
 	}
@@ -154,6 +158,7 @@ func (s *KidService) buildNewKid(ctx context.Context, req CreateKidReq) (*domain
 	return &domain.Kid{
 		Name:       name,
 		Grade:      req.Grade,
+		Track:      req.Track,
 		Gender:     req.Gender,
 		AccessCode: code,
 		PinHash:    pinHash,

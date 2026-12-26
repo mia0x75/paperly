@@ -80,6 +80,8 @@ export interface ResetPinResponse {
 export interface CreateKidReq {
   name: string;
   grade: number;
+  /** Defaults to undecided when omitted. */
+  track?: number;
   /** 1 male / 0 female; omit when not set. */
   gender?: number;
   /** 4-6 digit PIN; omit to leave the invite flow to set it. */

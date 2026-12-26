@@ -48,6 +48,7 @@ async function submit(payload: {
   name: string;
   grade: number;
   gender: number;
+  track: number;
   subjectIds: number[];
   pin?: string;
 }): Promise<void> {
@@ -57,6 +58,7 @@ async function submit(payload: {
     const created = await kidApi.create({
       name: payload.name,
       grade: payload.grade,
+      track: payload.track,
       // <0 means unset: omit it, or DB CHECK(gender IN (0,1)) rejects it.
       gender: payload.gender < 0 ? undefined : payload.gender,
       pin: payload.pin === "" ? undefined : payload.pin,

@@ -222,9 +222,11 @@ const suite: TestSuite = {
       setNativeInput(r.doc.querySelector('.fixed input[type="text"]'), "小刚");
       // The page's two filter Selects come first, so the modal's grade is the 3rd
       // combobox (index 2).
-      setSelectAt(r.doc, 2, "9");
+      setSelectAt(r.doc, 2, "10");
       await flush();
-      students.push({ id: 9, name: "小刚", grade: 9, status: 1 });
+      clickButton(r.doc, "理科");
+      await flush();
+      students.push({ id: 9, name: "小刚", grade: 10, status: 1 });
       clickButton(r.doc, "创建");
       await flush();
 
@@ -234,12 +236,9 @@ const suite: TestSuite = {
       );
       const createCall = r.calls.find((c) => c.method === "POST" && c.url.includes("/api/kids"));
       assert(createCall, "应发起创建请求");
-      try {
-        const body = JSON.parse(createCall?.body ?? "{}");
-        assert(Array.isArray(body.subject_ids), "折叠态提交时应包含 subject_ids 数组（默认学科）");
-      } catch (e) {
-        assert(false, `POST body 应为 JSON，${String(e)}`);
-      }
+      const body = JSON.parse(createCall?.body ?? "{}");
+      assertEqual(body.track, 2, "创建时应提交理科分科");
+      assert(Array.isArray(body.subject_ids), "折叠态提交时应包含 subject_ids 数组（默认学科）");
       assertIncludes(r.text, "仅显示一次", "应展示一次性访问链接");
       assert(useKidStore().list.some(k => k.id === 9), "共享列表应包含新登记的学生");
       assert(!r.navigations.includes("/kids/new"), "全程不应跳独立页");

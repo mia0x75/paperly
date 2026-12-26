@@ -87,15 +87,24 @@ func newSubjectServer() (*echo.Echo, *apiTestRepo, *fakeKidSubjectRepo) {
 }
 
 func TestAPICreateKidWithSubjects(t *testing.T) {
-	e, _, kidSub := newSubjectServer()
+	e, repo, kidSub := newSubjectServer()
 
 	status, resp := doJSON(t, e, http.MethodPost, "/api/kids",
-		`{"name":"小明","grade":9,"subject_ids":[1,2,3]}`)
+		`{"name":"小明","grade":10,"track":2,"subject_ids":[1,2,3]}`)
 	require.Equal(t, http.StatusOK, status)
 	require.Equal(t, float64(CodeOK), resp["code"])
 
 	id := int64(resp["data"].(map[string]any)["id"].(float64))
+	require.Equal(t, domain.KidTrackScience, repo.byID[id].Track)
 	require.ElementsMatch(t, []int64{1, 2, 3}, kidSub.store[id])
+}
+
+func TestAPICreateKidRejectsInvalidTrack(t *testing.T) {
+	e, repo, _ := newSubjectServer()
+	status, resp := doJSON(t, e, http.MethodPost, "/api/kids", `{"name":"小明","grade":10,"track":3}`)
+	require.Equal(t, http.StatusBadRequest, status)
+	require.Equal(t, float64(CodeInvalidInput), resp["code"])
+	require.Empty(t, repo.byID)
 }
 
 func TestAPICreateKidWithSubjectsAddsMandatory(t *testing.T) {
