@@ -456,6 +456,22 @@ func (f *fakeKPRepo) ListBySubject(_ context.Context, subjectID int64) ([]*domai
 	return out, nil
 }
 
+func TestDictionaryNamesAllowLeadingSymbols(t *testing.T) {
+	for kind, validate := range map[string]func(string) (string, error){
+		"subject": validateSubjectName, "knowledge point": validateKnowledgePointName,
+	} {
+		t.Run(kind, func(t *testing.T) {
+			for _, name := range []string{"(a+b)²", "【数学】", "#3"} {
+				got, err := validate(" " + name + " ")
+				require.NoError(t, err)
+				require.Equal(t, name, got)
+			}
+			_, err := validate("?!*")
+			require.ErrorIs(t, err, domain.ErrInvalidInput)
+		})
+	}
+}
+
 func TestKnowledgePointServiceValidatesInput(t *testing.T) {
 	ctx := context.Background()
 	svc := NewKnowledgePointService(&fakeKPRepo{}, newSubjectRepoStub(map[int64]bool{1: true}))

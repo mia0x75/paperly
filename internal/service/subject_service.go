@@ -224,6 +224,10 @@ func (s *SubjectService) Delete(ctx context.Context, id int64) error {
 	return nil
 }
 
+func isLetterOrNumber(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsNumber(r)
+}
+
 // validateSubjectName trims and validates a subject name.
 func validateSubjectName(name string) (string, error) {
 	trimmed := strings.TrimSpace(name)
@@ -233,7 +237,7 @@ func validateSubjectName(name string) (string, error) {
 	if n := len([]rune(trimmed)); n > domain.SubjectMaxNameLen {
 		return "", fmt.Errorf("%w: subject name too long (max %d, got %d)", domain.ErrInvalidInput, domain.SubjectMaxNameLen, n)
 	}
-	if strings.IndexFunc(trimmed, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }) == 0 {
+	if strings.IndexFunc(trimmed, isLetterOrNumber) < 0 {
 		return "", fmt.Errorf("%w: subject name must contain letters or digits", domain.ErrInvalidInput)
 	}
 	return trimmed, nil

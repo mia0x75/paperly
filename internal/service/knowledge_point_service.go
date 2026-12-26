@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"unicode"
 
 	"paperly/internal/domain"
 )
@@ -119,7 +118,7 @@ func validateKnowledgePointName(name string) (string, error) {
 	}
 	// UNIQUE(subject_id, name) compares values as-is, so dirty data would collide with the unique constraint.
 	// Symbol-only names (?!, ***) are rejected early; they carry no information in the knowledge-point tree.
-	if strings.IndexFunc(trimmed, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) }) == 0 {
+	if strings.IndexFunc(trimmed, isLetterOrNumber) < 0 {
 		return "", fmt.Errorf("%w: knowledge point name must contain letters or digits", domain.ErrInvalidInput)
 	}
 	return trimmed, nil
