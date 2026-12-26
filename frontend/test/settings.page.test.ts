@@ -771,6 +771,90 @@ const suite: TestSuite = {
       assertEqual(JSON.parse(put?.body ?? "{}").expected_grade, 10, "提交编辑前的年级");
     }],
 
+    ["编辑弹窗：同学段改年级保留自定义学科，跨学段确认后才替换", async () => {
+      const r = await mountPage(KidsAuthPage, {
+        path: "/kids-auth",
+        responses: {
+          "GET /api/kids/11/subjects": [
+            { id: 1, code: "chinese", name: "语文", sort_order: 1, source: 1, mask: 31, mandatory: 1 },
+            { id: 2, code: "math", name: "数学", sort_order: 2, source: 1, mask: 31, mandatory: 1 },
+          ],
+          "GET /api/kids/11": {
+            id: 11, name: "小自", grade: 10, gender: 1, avatar: null,
+            status: 1, track: 2, created_at: "", updated_at: "",
+          },
+          "PUT /api/kids/11": {},
+          "GET /api/subjects": FORM_SUBJECTS,
+          "GET /api/kids": [{ id: 11, name: "小自", grade: 10, status: 1 }],
+        },
+      });
+      await flush();
+      const editBtn = Array.from(r.doc.querySelectorAll("button")).find((b) =>
+        (b.textContent ?? "").includes("编辑"),
+      );
+      if (!editBtn) throw new Error("应有编辑按钮");
+      (editBtn as unknown as { click: () => void }).click();
+      await flush();
+      const formDialog = r.doc.querySelector('[role="dialog"]');
+      if (!formDialog) throw new Error("编辑弹窗应渲染");
+      const pickGrade = (value: string) => {
+        const trigger = formDialog.querySelector('[role="combobox"]') as unknown as { click: () => void };
+        trigger.click();
+        const opt = Array.from(formDialog.querySelectorAll('[role="option"]')).find(
+          (o) => o.getAttribute("data-value") === value,
+        ) as unknown as { click: () => void } | undefined;
+        if (!opt) throw new Error(`未找到年级 ${value}`);
+        opt.click();
+      };
+
+      pickGrade("11");
+      await flush();
+      assertIncludes(formDialog.textContent ?? "", "已选 2 门", "同学段改年级应保留自定义学科");
+
+      pickGrade("7");
+      await flush();
+      const confirmLayer = Array.from(r.doc.querySelectorAll('[role="dialog"]')).find((d) =>
+        (d.textContent ?? "").includes("替换已选学科"),
+      );
+      assert(confirmLayer !== undefined, "跨学段且已自定义学科时应弹出确认");
+      const cancelBtn = Array.from(confirmLayer!.querySelectorAll("button")).find((b) =>
+        b.textContent?.trim() === "取消",
+      ) as unknown as { click: () => void };
+      cancelBtn.click();
+      await flush();
+      assertIncludes(formDialog.textContent ?? "", "高二", "取消后年级保持原值");
+      assertIncludes(formDialog.textContent ?? "", "已选 2 门", "取消后保留自定义学科");
+
+      pickGrade("7");
+      await flush();
+      r.doc.defaultView!.dispatchEvent(new r.doc.defaultView!.KeyboardEvent("keydown", { key: "Escape" }));
+      await flush();
+      assert(formDialog.isConnected, "Escape 只取消确认框，不关闭编辑表单");
+      assertIncludes(formDialog.textContent ?? "", "高二", "Escape 取消后年级保持原值");
+
+      pickGrade("7");
+      await flush();
+      const replaceBtn = Array.from(r.doc.querySelectorAll("button")).find((b) =>
+        (b.textContent ?? "").includes("确认替换"),
+      ) as unknown as { click: () => void } | undefined;
+      if (!replaceBtn) throw new Error("应有确认替换按钮");
+      replaceBtn.click();
+      await flush();
+      assertIncludes(formDialog.textContent ?? "", "已选 4 门", "确认后按新学段默认替换");
+
+      const saveBtn = Array.from(formDialog.querySelectorAll("button")).find((b) =>
+        b.textContent?.trim() === "保存",
+      ) as unknown as { click: () => void };
+      saveBtn.click();
+      await flush();
+      const put = r.calls.find((c) => c.method === "PUT" && c.url.endsWith("/api/kids/11"));
+      const body = JSON.parse(put?.body ?? "{}");
+      assertEqual(body.expected_subject_ids.join(), "1,2", "提交原自定义学科作为并发校验");
+      assertEqual(body.subject_ids.join(), "1,2,3,4", "提交新默认学科");
+      assertEqual(body.expected_grade, 10, "提交编辑前年级");
+      assertEqual(body.grade, 7, "提交修改后的年级");
+    }],
+
     ["图片压缩页渲染五档并回显当前档位", async () => {
       const r = await image();
       assertIncludes(r.text, "图片压缩", "图片压缩区块");

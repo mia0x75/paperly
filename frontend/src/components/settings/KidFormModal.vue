@@ -3,7 +3,7 @@
     :show="show"
     :title="mode === 'create' ? '新登记孩子' : '编辑孩子'"
     flex-body
-    @close="close"
+    @close="onModalClose"
   >
     <!-- flex-1 + flex-col: the form fills the (non-scrolling) modal body with the fields
          pinned. When the subject list is expanded it is the only flexible region, so it
@@ -21,7 +21,7 @@
           <span class="text-muted-foreground">
             年级<span class="text-destructive">*</span>
           </span>
-          <Select v-model="form.grade" :options="GRADE_OPTIONS" @change="onGradeChange" />
+          <Select :model-value="form.grade" :options="GRADE_OPTIONS" @update:model-value="onGradeChange" />
         </label>
         <label class="flex flex-1 flex-col gap-1">
           <span class="text-muted-foreground">性别</span>
@@ -116,16 +116,26 @@
       <Button variant="outline" :disabled="saving" class="w-full sm:w-auto" @click="close">取消</Button>
     </template>
   </Modal>
+
+  <ConfirmDialog
+    :show="pendingChange !== null"
+    title="替换已选学科"
+    :message="confirmMessage"
+    confirm-label="确认替换"
+    @cancel="pendingChange = null"
+    @confirm="confirmSelectionChange"
+  />
 </template>
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import Button from "../ui/Button.vue";
 import Icon from "../Icon.vue";
+import ConfirmDialog from "../ConfirmDialog.vue";
 import Modal from "../Modal.vue";
 import Select from "../ui/Select.vue";
 import { GRADE_OPTIONS } from "../../lib/grade";
-import { TRACK_MIN_GRADE, subjectVisibleForGrade, subjectVisibleForTrack } from "../../lib/subject";
+import { TRACK_MIN_GRADE, stageBitForGrade, subjectVisibleForGrade, subjectVisibleForTrack } from "../../lib/subject";
 import { FIELD_BASE, type SelectOption } from "../../lib/ui";
 import { KID_GENDER, KID_TRACK, KID_TRACK_OPTIONS } from "../../api/types";
 import { subjectApi, type Subject } from "../../api/subject";
@@ -187,8 +197,13 @@ const subjectsError = ref("");
 // subject list fails, so the error can never hide behind the collapsed header.
 const subjectsOpen = ref(false);
 const subjectsExpanded = computed(() => subjectsOpen.value || subjectsError.value !== "");
-// Set once the parent hand-picks: auto-recompute must stop, or it clobbers the pick.
-const touched = ref(false);
+// Pending stage/track change that would replace custom subjects.
+const pendingChange = ref<{ grade: number; track: number } | null>(null);
+const confirmMessage = computed(() => {
+  if (!pendingChange.value) return "";
+  const changing = pendingChange.value.grade !== form.grade ? "年级阶段" : "文理科";
+  return `当前已自定义学科。更改${changing}将用新范围的默认学科替换这些选择，是否继续？`;
+});
 
 // Reset from initial on every open (never show the previous kid's name).
 watch(
@@ -200,7 +215,7 @@ watch(
     form.gender = props.initial?.gender ?? -1;
     form.track = props.initial?.track ?? KID_TRACK.UNDECIDED;
     form.pin = "";
-    touched.value = false;
+    pendingChange.value = null;
     subjectsOpen.value = false;
     await loadSubjects();
     resetSelection();
@@ -232,20 +247,31 @@ function resetSelection(): void {
   }
 }
 
-function applyDefaults(): void {
-  const ids = subjects.value
-    .filter((s) => subjectVisibleForGrade(s, form.grade) && subjectVisibleForTrack(s, form.track, form.grade))
-    .map((s) => s.id);
-  setSelection(ids);
-}
-
-/** Force-include mandatory subjects (backend rule). */
-function setSelection(ids: number[]): void {
+function withMandatory(ids: Iterable<number>): Set<number> {
   const next = new Set(ids);
   for (const s of subjects.value) {
     if (s.mandatory === 1) next.add(s.id);
   }
-  selected.value = next;
+  return next;
+}
+
+function defaultsFor(grade: number, track: number): Set<number> {
+  return withMandatory(subjects.value
+    .filter((s) => subjectVisibleForGrade(s, grade) && subjectVisibleForTrack(s, track, grade))
+    .map((s) => s.id));
+}
+
+function applyDefaults(grade = form.grade, track = form.track): void {
+  selected.value = defaultsFor(grade, track);
+}
+
+/** Force-include mandatory subjects (backend rule). */
+function setSelection(ids: number[]): void {
+  selected.value = withMandatory(ids);
+}
+
+function matches(selection: Set<number>): boolean {
+  return selected.value.size === selection.size && [...selected.value].every((id) => selection.has(id));
 }
 
 function isMandatory(s: Subject): boolean {
@@ -260,17 +286,54 @@ function toggle(id: number, on: boolean): void {
     if (on) next.add(id);
     else next.delete(id);
     selected.value = next;
-    touched.value = true;
   }
 
-function onGradeChange(): void {
-  if (!touched.value) applyDefaults();
+function onGradeChange(grade: number): void {
+  requestChange(grade, form.track);
 }
 
-/** Track toggle: active clears to undecided; re-derives defaults (switching arts/science must re-pick). */
+/** Track toggle: active clears to undecided; stage/track changes re-derive defaults after confirmation. */
 function setTrack(value: number): void {
-  form.track = form.track === value ? KID_TRACK.UNDECIDED : value;
-  if (!touched.value) applyDefaults();
+  requestChange(form.grade, form.track === value ? KID_TRACK.UNDECIDED : value);
+}
+
+function requestChange(grade: number, track: number): void {
+  if (grade === form.grade && track === form.track) return;
+  const stageChanged = stageBitForGrade(grade) !== stageBitForGrade(form.grade);
+  const trackChanged = track !== form.track;
+  if (!stageChanged && !trackChanged) {
+    // Same stage: keep the parent's selection (including custom subjects) untouched.
+    form.grade = grade;
+    return;
+  }
+  const nextDefaults = defaultsFor(grade, track);
+  const custom = !matches(defaultsFor(form.grade, form.track));
+  if (custom && !matches(nextDefaults)) {
+    pendingChange.value = { grade, track };
+    return;
+  }
+  commitChange(grade, track);
+}
+
+function commitChange(grade: number, track: number): void {
+  form.grade = grade;
+  form.track = track;
+  applyDefaults(grade, track);
+}
+
+function confirmSelectionChange(): void {
+  const pending = pendingChange.value;
+  pendingChange.value = null;
+  if (pending) commitChange(pending.grade, pending.track);
+}
+
+function onModalClose(): void {
+  // The confirmation modal also listens for Escape; cancel it instead of closing the form.
+  if (pendingChange.value) {
+    pendingChange.value = null;
+    return;
+  }
+  close();
 }
 
 function close(): void {
