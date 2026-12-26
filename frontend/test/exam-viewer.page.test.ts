@@ -820,6 +820,22 @@ const suite: TestSuite = {
       assertIncludes(r.text, "已保存", "保存成功提示");
     }],
 
+    ["保存清空的考试日期后移除旧日期并保留画廊", async () => {
+      const { exam_date, ...updated } = EXAM;
+      const r = await mountViewer({
+        extra: { "PUT /api/exams/5": { ...updated, pages: [], page_count: 0 } },
+      });
+      clickButton(r.doc, "编辑");
+      await flush();
+      r.doc.querySelector('span[aria-label="清除日期"]')?.dispatchEvent(new testWindow.MouseEvent("click"));
+      clickButton(r.doc, "保存");
+      await flush();
+      assertEqual(lastBody(r, "PUT").exam_date, null, "提交空日期");
+      assertNotIncludes(r.text, exam_date, "不再显示旧日期");
+      assertIncludes(r.text, "2 张图片", "保留页数");
+      assert(!!r.doc.querySelector('img[alt="P2"]'), "保留缩略图");
+    }],
+
     ["切换科目后保存为新 id", async () => {
       const r = await mountViewer();
       await flush();
