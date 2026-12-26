@@ -176,8 +176,7 @@ function isApiErrorBody(body: unknown): body is ApiErrorBody {
  * it — clearing only happens in the failed-response 40100 branch, never on success.
  *
  * Timeout: fetch races timeoutMs via AbortController; timeout surfaces as
- * ApiError(CODE_TIMEOUT), never raw AbortError. The timer covers the round trip only
- * (cleared on headers+status, before JSON parsing) and on every path.
+ * ApiError(CODE_TIMEOUT), including when the JSON body stalls after headers.
  */
 async function request<T>(path: string, init: RequestInit, timeoutMs: number = DEFAULT_TIMEOUT_MS): Promise<T> {
   const headers = new Headers(init.headers ?? undefined);
@@ -199,25 +198,23 @@ async function request<T>(path: string, init: RequestInit, timeoutMs: number = D
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   let response: Response;
+  let body: unknown;
   try {
     response = await fetch(`${BASE_URL}${path}`, { ...init, headers, signal: ctrl.signal });
+    if (response.status === 204) return undefined as T;
+    try {
+      body = await response.json();
+    } catch (e) {
+      if (ctrl.signal.aborted) throw e;
+      // A non-JSON error still carries the HTTP status.
+    }
   } catch {
-    clearTimeout(timer);
     // AbortController fired first: the request timed out (not a network failure).
     if (ctrl.signal.aborted) throw timeoutError();
     // Offline/service unreachable/CORS: fetch rejects directly; the raw browser error never reaches the screen.
     throw networkError();
-  }
-  clearTimeout(timer);
-
-  // 204: return undefined, don't parse.
-  if (response.status === 204) return undefined as T;
-
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    body = undefined;
+  } finally {
+    clearTimeout(timer);
   }
 
   if (response.ok && isApiErrorBody(body) && body.code === 0) {

@@ -76,7 +76,7 @@ const suite: TestSuite = {
       assert(!(thrown?.message ?? "").includes("abort"), "不得泄漏 AbortError 原文");
     }],
 
-    ["收到响应头后，图片正文和错误正文仍受超时限制，备份流可继续传输", async () => {
+    ["收到响应头后，JSON 和图片正文仍受超时限制，备份流可继续传输", async () => {
       resetDOM();
       let aborted = false;
       let status = 200;
@@ -92,10 +92,12 @@ const suite: TestSuite = {
           },
         }), { status });
       for (status of [200, 401]) {
-        aborted = false;
-        const result = await fetchBlob("/pages/7/file", 20).catch((e: unknown) => e);
-        assert(aborted, "超时应中断响应体读取");
-        assert(result instanceof ApiError && result.code === 60002, "应转换为超时错误");
+        for (const read of [() => apiGet("/kids", undefined, 20), () => fetchBlob("/pages/7/file", 20)]) {
+          aborted = false;
+          const result = await read().catch((e: unknown) => e);
+          assert(aborted, "超时应中断响应体读取");
+          assert(result instanceof ApiError && result.code === 60002, "应转换为超时错误");
+        }
       }
       status = 200;
       aborted = false;
