@@ -98,6 +98,7 @@ const loading = ref(false);
 const error = ref("");
 const grade = ref(0);
 const status = ref(0);
+let request = 0;
 
 const rows = computed<Record<string, unknown>[]>(
   () => items.value as unknown as Record<string, unknown>[],
@@ -111,18 +112,21 @@ const columns: TableColumn[] = [
 ];
 
 async function load(): Promise<void> {
+  const current = ++request;
+  items.value = [];
   loading.value = true;
   error.value = "";
   try {
     const params: { status?: number; grade?: number } = {};
     if (status.value !== 0) params.status = status.value;
     if (grade.value > 0) params.grade = grade.value;
-    items.value = await kidApi.list(params);
+    const kids = await kidApi.list(params);
+    if (current === request) items.value = kids;
   } catch (e) {
+    if (current !== request) return;
     error.value = e instanceof Error ? e.message : String(e);
-    items.value = [];
   } finally {
-    loading.value = false;
+    if (current === request) loading.value = false;
   }
 }
 

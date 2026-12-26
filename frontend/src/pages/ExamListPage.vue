@@ -149,7 +149,8 @@ const error = ref("");
 /** Cursor pagination: cursorStack[0] is always 0; a stack (not just next_cursor)
  *  supports "previous page" (keyset can't go back). */
 const cursorStack = ref<number[]>([0]);
-const hasMore = ref(false);
+const hasMore = computed(() => data.value?.has_more ?? false);
+let request = 0;
 const subjectId = ref(0);
 /**
  * Grade filter initial: kid side defaults to the session grade (own exams are
@@ -252,6 +253,7 @@ function readKidQuery(): number | null {
 
 /** Load one page with cursor + filters; 0/empty means "all", so that param is not sent. */
 async function load(): Promise<void> {
+  const current = ++request;
   loading.value = true;
   error.value = "";
   try {
@@ -264,13 +266,14 @@ async function load(): Promise<void> {
       ...(status.value > 0 ? { status: status.value } : {}),
       ...(scopeKidId.value !== null ? { kid_id: scopeKidId.value } : {}),
     };
-    data.value = await examApi.list(params);
-    hasMore.value = data.value.has_more;
+    const page = await examApi.list(params);
+    if (current === request) data.value = page;
   } catch (e) {
+    if (current !== request) return;
     error.value = e instanceof Error ? e.message : String(e);
     data.value = null;
   } finally {
-    loading.value = false;
+    if (current === request) loading.value = false;
   }
 }
 
@@ -293,6 +296,7 @@ function resetFilters(): void {
 
 /** Back to the first page (clear the cursor stack). */
 function resetCursor(): void {
+  data.value = null;
   cursorStack.value = [0];
 }
 

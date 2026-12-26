@@ -14,6 +14,7 @@ import type { Element as HappyElement } from "happy-dom";
 import { testWindow } from "./setup";
 import { KID_ID_KEY, KID_NAME_KEY, KID_GRADE_KEY } from "../src/lib/kidSession";
 import ExamListPage from "../src/pages/ExamListPage.vue";
+import { checkFilterRace } from "./filterRace";
 import type { Document } from "happy-dom";
 
 /** Response data matching backend GET /api/exams (title/subject_id/grade:int). */
@@ -92,6 +93,17 @@ function setSelectAt(doc: Document, index: number, value: string): void {
 const suite: TestSuite = {
   name: "ExamListPage（列表 / 分页 / 筛选）",
   cases: [
+    ["切换筛选后旧分页和错误不能覆盖试卷列表", async () => {
+      const page = { ...FIXTURE, next_cursor: 4, has_more: true };
+      const r = await mountExams(page);
+      await checkFilterRace(r, [
+        () => clickButton(r.doc, "下一页"),
+        () => setSelectAt(r.doc, 1, "2"),
+        () => setSelectAt(r.doc, 1, "3"),
+      ], page, { ...FIXTURE, items: [{ ...FIXTURE.items[1], title: "最新结果" }] }, () => r.text.includes("加载中"));
+      assert(isDisabled(findButton(r.doc, "下一页")), "旧分页不能恢复游标");
+      assert(isDisabled(findButton(r.doc, "上一页")), "筛选回到第一页");
+    }],
     ["渲染服务端返回的行与关键字段", async () => {
       const r = await mountExams();
       await flush();

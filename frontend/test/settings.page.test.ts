@@ -12,7 +12,8 @@
  */
 import { assert, assertEqual, assertIncludes, assertNotIncludes, type TestSuite } from "./assert";
 import { flush, mountPage, type MountResult } from "./mount";
-import { setNativeInput } from "./controls";
+import { setNativeInput, setSelectAt } from "./controls";
+import { checkFilterRace } from "./filterRace";
 import StoragePage from "../src/pages/settings/StoragePage.vue";
 import ImageSettingsPage from "../src/pages/settings/ImageSettingsPage.vue";
 import KidsAuthPage from "../src/pages/settings/KidsAuthPage.vue";
@@ -131,6 +132,14 @@ const suite: TestSuite = {
   name: "设置子页（7 个独立顶层页）",
   cases: [
     ...taskCases,
+    ["切换科目后忽略旧知识点列表和错误", async () => {
+      const r = await knowledge();
+      await checkFilterRace(r, [
+        () => setSelectAt(r.doc, 0, "5"),
+        () => setSelectAt(r.doc, 0, "2"),
+        () => setSelectAt(r.doc, 0, "5"),
+      ], [], [{ id: 8, name: "最新结果" }], () => !!r.doc.querySelector(".animate-pulse"));
+    }],
     ["手动刷新在快速响应后仍显示加载反馈", async () => {
       const r = await storage();
       clickButton(r.doc, "刷新");

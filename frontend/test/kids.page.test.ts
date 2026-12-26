@@ -9,6 +9,7 @@ import { setNativeInput, setSelectAt as pickSelect } from "./controls";
 import { testWindow } from "./setup";
 import KidsPage from "../src/pages/KidsPage.vue";
 import { useKidStore } from "../src/stores/kid";
+import { checkFilterRace } from "./filterRace";
 import type { Document, Element as HappyElement } from "happy-dom";
 
 const STUDENTS = [
@@ -60,6 +61,12 @@ const lastUrl = (r: MountResult): string => r.requests[r.requests.length - 1] ??
 const suite: TestSuite = {
   name: "KidsPage（列表 / 筛选）",
   cases: [
+    ["切换年级后忽略旧学生列表和错误", async () => {
+      const r = await mountKids();
+      await checkFilterRace(r, [
+        () => setGrade(r.doc, 9), () => setGrade(r.doc, 7), () => setGrade(r.doc, 8),
+      ], STUDENTS, [{ ...STUDENTS[1], name: "最新结果" }], () => r.text.includes("加载中"));
+    }],
     ["渲染学生行与关键字段", async () => {
       const r = await mountKids();
       assertEqual(r.doc.querySelectorAll("tbody tr").length, 2, "行数");

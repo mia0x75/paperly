@@ -109,6 +109,7 @@ const subjectId = ref(0);
 const points = ref<KnowledgePointSummary[]>([]);
 const loading = ref(false);
 const error = ref("");
+let request = 0;
 
 const addOpen = ref(false);
 const renameOpen = ref(false);
@@ -129,31 +130,36 @@ const deleteMessage = computed(() =>
 );
 
 async function reload(): Promise<void> {
+  const current = ++request;
   error.value = "";
   try {
-    subjects.value = await settingsApi.subjects();
+    const list = await settingsApi.subjects();
+    if (current !== request) return;
+    subjects.value = list;
     if (subjectId.value <= 0 && subjects.value.length > 0) {
       subjectId.value = subjects.value[0]?.id ?? 0;
     }
-    if (subjectId.value > 0) await loadKnowledge();
+    await loadKnowledge();
   } catch (e) {
+    if (current !== request) return;
     error.value = e instanceof Error ? e.message : String(e);
   }
 }
 
 async function loadKnowledge(): Promise<void> {
-  if (subjectId.value <= 0) {
-    points.value = [];
-    return;
-  }
-  loading.value = true;
+  const current = ++request;
   error.value = "";
+  points.value = [];
+  loading.value = subjectId.value > 0;
+  if (!loading.value) return;
   try {
-    points.value = await settingsApi.knowledgePoints(subjectId.value);
+    const list = await settingsApi.knowledgePoints(subjectId.value);
+    if (current === request) points.value = list;
   } catch (e) {
+    if (current !== request) return;
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
-    loading.value = false;
+    if (current === request) loading.value = false;
   }
 }
 
