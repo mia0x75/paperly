@@ -35,8 +35,16 @@ func (h *AdminHandler) DownloadBackup(c *echo.Context) error {
 	downloadName := strings.TrimSuffix(sanitizeHeaderValue(name), ".db") + ".tar.gz"
 	c.Response().Header().Set(echo.HeaderContentDisposition,
 		`attachment; filename="`+downloadName+`"`)
-	c.Response().Header().Set(echo.HeaderContentType, "application/gzip")
-	return c.Stream(http.StatusOK, "application/gzip", rc)
+	if err := c.Stream(http.StatusOK, "application/gzip", rc); err != nil {
+		if r, _ := echo.UnwrapResponse(c.Response()); r != nil && !r.Committed {
+			r.Header().Del(echo.HeaderContentDisposition)
+			return fail(c, CodeInternal, "failed to read backup", err.Error())
+		}
+		// A normal return would end the HTTP body cleanly despite a truncated archive.
+		c.Logger().ErrorContext(c.Request().Context(), "backup download interrupted", "file", name, "error", err)
+		panic(http.ErrAbortHandler)
+	}
+	return nil
 }
 
 // CreateBackup handles POST /api/admin/backup.

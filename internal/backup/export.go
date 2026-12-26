@@ -42,7 +42,7 @@ func (s *Service) StreamExport(ctx context.Context, fileName string) (io.ReadClo
 			delete(s.exports, fileName)
 		}
 	}
-	dir, err := s.resolveBackupDir(ctx, fileName)
+	m, err := s.resolveBackup(ctx, fileName)
 	if err != nil {
 		release()
 		return nil, err
@@ -51,7 +51,7 @@ func (s *Service) StreamExport(ctx context.Context, fileName string) (io.ReadClo
 	pr, pw := io.Pipe()
 	go func() {
 		stop := context.AfterFunc(ctx, func() { pw.CloseWithError(ctx.Err()) })
-		err := writeExport(ctx, pw, dir, fileName)
+		err := writeExport(ctx, pw, filepath.Join(s.backupRoot(), m.Tier), m)
 		stop()
 		release()
 		pw.CloseWithError(err)
@@ -59,21 +59,21 @@ func (s *Service) StreamExport(ctx context.Context, fileName string) (io.ReadClo
 	return pr, nil
 }
 
-// resolveBackupDir finds fileName across the three tier directories.
-func (s *Service) resolveBackupDir(ctx context.Context, fileName string) (string, error) {
+// resolveBackup finds fileName across the three tier directories.
+func (s *Service) resolveBackup(ctx context.Context, fileName string) (Manifest, error) {
 	for _, t := range tierOrder {
 		dir := filepath.Join(s.backupRoot(), string(t))
 		snapshots, err := listBackupFiles(dir)
 		if err != nil {
-			return "", err
+			return Manifest{}, err
 		}
 		for _, m := range snapshots {
 			if m.DBFile == fileName {
-				return dir, s.verifyExportAssets(ctx, dir, m)
+				return m, s.verifyExportAssets(ctx, dir, m)
 			}
 		}
 	}
-	return "", fmt.Errorf("%w: %s", ErrBackupNotFound, fileName)
+	return Manifest{}, fmt.Errorf("%w: %s", ErrBackupNotFound, fileName)
 }
 
 // Only walk the selected snapshot, before the caller sends download headers.
@@ -105,34 +105,39 @@ func (s *Service) verifyExportAssets(ctx context.Context, dir string, m Manifest
 	return s.verifyCopiedPages(ctx, filepath.Join(dir, m.DBFile), root)
 }
 
-func writeExport(ctx context.Context, w io.Writer, dir, name string) error {
+func writeExport(ctx context.Context, w io.Writer, dir string, m Manifest) error {
 	gz := gzip.NewWriter(w)
-	defer func() { _ = gz.Close() }()
 	tw := tar.NewWriter(gz)
-	defer func() { _ = tw.Close() }()
 
 	base := filepath.Dir(dir)
-	stem := name[:len(name)-len(".db")]
-	assets := copiedDirName("assets", stem[len(backupFilePrefix):])
-	for _, part := range []string{name, stem + ".manifest.json", assets} {
+	assets := copiedDirName("assets", m.Timestamp)
+	for _, part := range []string{m.DBFile, backupFilePrefix + m.Timestamp + ".manifest.json", assets} {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		info, err := os.Lstat(filepath.Join(dir, part))
-		if part == assets && os.IsNotExist(err) {
+		if part == assets && m.AssetsBytes == 0 && os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		if err := writeTarEntry(tw, base, dir, fs.FileInfoToDirEntry(info)); err != nil {
+		var written int64
+		if err := writeTarEntry(tw, base, dir, fs.FileInfoToDirEntry(info), &written); err != nil {
 			return err
 		}
+		if (part == assets && written != m.AssetsBytes) || (part == m.DBFile && written != m.DBBytes) {
+			return fmt.Errorf("backup size changed during export: %s", part)
+		}
 	}
-	return nil
+	// Only finish the archive after every entry has been written successfully.
+	if err := tw.Close(); err != nil {
+		return fmt.Errorf("finish tar: %w", err)
+	}
+	return gz.Close()
 }
 
-func writeTarEntry(tw *tar.Writer, base, dir string, e os.DirEntry) error {
+func writeTarEntry(tw *tar.Writer, base, dir string, e os.DirEntry, written *int64) error {
 	full := filepath.Join(dir, e.Name())
 	// The entry name must be relative to the backup root. Compute it with
 	// relpath explicitly; splicing e.Name() directly under nested directories
@@ -159,7 +164,7 @@ func writeTarEntry(tw *tar.Writer, base, dir string, e os.DirEntry) error {
 			return fmt.Errorf("read dir %s: %w", full, err)
 		}
 		for _, child := range children {
-			if err := writeTarEntry(tw, base, full, child); err != nil {
+			if err := writeTarEntry(tw, base, full, child, written); err != nil {
 				return err
 			}
 		}
@@ -191,9 +196,11 @@ func writeTarEntry(tw *tar.Writer, base, dir string, e os.DirEntry) error {
 		return fmt.Errorf("open %s: %w", full, err)
 	}
 	defer func() { _ = f.Close() }()
-	if _, err := io.Copy(tw, f); err != nil {
+	n, err := io.Copy(tw, f)
+	if err != nil {
 		return fmt.Errorf("copy %s: %w", full, err)
 	}
+	*written += n
 	return nil
 }
 

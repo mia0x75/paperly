@@ -3,13 +3,16 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/labstack/echo/v5"
+	"github.com/labstack/echo/v5/middleware"
 	"github.com/stretchr/testify/require"
 
 	"paperly/internal/backup"
@@ -20,6 +23,7 @@ import (
 )
 
 type adminOpsRepo struct {
+	onCheck   func() error
 	verifyErr error
 	integrity string
 	size      int64
@@ -31,7 +35,10 @@ func (f *adminOpsRepo) VacuumInto(_ context.Context, p string) error {
 }
 func (*adminOpsRepo) FinishBackupTask(context.Context, string, int64) error { return nil }
 
-func (*adminOpsRepo) CheckBackupPages(context.Context, string, func(domain.Page) error) error {
+func (f *adminOpsRepo) CheckBackupPages(context.Context, string, func(domain.Page) error) error {
+	if f.onCheck != nil {
+		return f.onCheck()
+	}
 	return nil
 }
 
@@ -170,6 +177,52 @@ func TestAdminCreateBackupFailure(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, status)
 	require.Equal(t, float64(CodeInternal), resp["code"])
 	require.NotEmpty(t, resp["message"])
+}
+
+func TestAdminDownloadFailureBeforeFirstByte(t *testing.T) {
+	env := newAdminTestEnv(t)
+	status, result := doJSON(t, env.echo, http.MethodPost, "/api/admin/backup", "")
+	require.Equal(t, http.StatusOK, status)
+	m := result["data"].(map[string]any)
+	name := m["file_name"].(string)
+	env.ops.onCheck = func() error {
+		return os.Remove(filepath.Join(env.dataDir, "backup", m["tier"].(string), name))
+	}
+	rec := httptest.NewRecorder()
+	env.echo.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/admin/backups/"+name+"/download", nil))
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.Empty(t, rec.Header().Get(echo.HeaderContentDisposition))
+	require.Contains(t, rec.Header().Get(echo.HeaderContentType), "application/json")
+}
+
+func TestAdminDownloadAbortsOnStreamFailure(t *testing.T) {
+	env := newAdminTestEnv(t)
+	status, result := doJSON(t, env.echo, http.MethodPost, "/api/admin/backup", "")
+	require.Equal(t, http.StatusOK, status)
+	m := result["data"].(map[string]any)
+	// Lose the manifest after lookup. Flush the gzip header so the client sees a started download.
+	env.ops.onCheck = func() error {
+		return os.Remove(filepath.Join(env.dataDir, "backup", m["tier"].(string), "paperly_"+m["timestamp"].(string)+".manifest.json"))
+	}
+	env.echo.Use(middleware.Recover(), func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c *echo.Context) error {
+			r, err := echo.UnwrapResponse(c.Response())
+			if err != nil {
+				return err
+			}
+			r.After(r.Flush)
+			return next(c)
+		}
+	})
+	srv := httptest.NewServer(env.echo)
+	defer srv.Close()
+	resp, err := srv.Client().Get(srv.URL + "/api/admin/backups/" + m["file_name"].(string) + "/download")
+	require.NoError(t, err)
+	defer func() { require.NoError(t, resp.Body.Close()) }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	n, err := io.Copy(io.Discard, resp.Body)
+	require.Positive(t, n)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
 }
 
 func TestAdminListBackups(t *testing.T) {

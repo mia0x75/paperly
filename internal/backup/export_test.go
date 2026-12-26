@@ -154,6 +154,39 @@ func TestStreamExportRejectsMissingPage(t *testing.T) {
 	require.Nil(t, r)
 }
 
+func TestStreamExportRejectsAssetLossAfterPreflight(t *testing.T) {
+	svc, _, _, root := newTestService(t, fixedNow())
+	require.NoError(t, os.Mkdir(filepath.Join(root, "assets"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "assets", "page"), []byte("image"), 0o600))
+	m, _, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	r, err := svc.StreamExport(t.Context(), m.DBFile)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, r.Close()) }()
+	// The exporter is blocked on the pipe until we start reading the database.
+	require.NoError(t, os.Remove(filepath.Join(svc.backupRoot(), m.Tier, "assets_"+m.Timestamp, "page")))
+	_, err = io.Copy(io.Discard, r)
+	require.Error(t, err)
+}
+
+func TestWriteExportReportsFinalFlushError(t *testing.T) {
+	svc, _, _, _ := newTestService(t, fixedNow())
+	m, _, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	r, w := io.Pipe()
+	defer func() { require.NoError(t, r.Close()) }()
+	done := make(chan error, 1)
+	go func() {
+		defer func() { _ = w.Close() }()
+		done <- writeExport(t.Context(), w, filepath.Join(svc.backupRoot(), m.Tier), *m)
+	}()
+	// A tiny snapshot fits in gzip's buffer after its ten-byte header.
+	_, err = io.CopyN(io.Discard, r, 10)
+	require.NoError(t, err)
+	require.NoError(t, r.Close())
+	require.ErrorIs(t, <-done, io.ErrClosedPipe)
+}
+
 func TestStreamExportPacksSelectedSnapshot(t *testing.T) {
 	ctx := context.Background()
 	svc, _, _, _ := newTestService(t, fixedNow())
