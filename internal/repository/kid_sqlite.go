@@ -127,10 +127,10 @@ WHERE id = :id`, row)
 	return affectedOrNotFound(res, "kid")
 }
 
-// SoftDelete sets status to deleted(3) via the write pool.
+// SoftDelete only deletes active kids, even if graduation raced the service check.
 func (r *KidRepoSQLite) SoftDelete(ctx context.Context, id int64) error {
-	const q = `UPDATE kids SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
-	res, err := r.writeExt().ExecContext(ctx, q, domain.KidStatusDeleted, id)
+	const q = `UPDATE kids SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = ?`
+	res, err := r.writeExt().ExecContext(ctx, q, domain.KidStatusDeleted, id, domain.KidStatusActive)
 	if err != nil {
 		return fmt.Errorf("soft delete kid: %w", err)
 	}

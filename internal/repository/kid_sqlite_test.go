@@ -66,6 +66,7 @@ func TestAdvanceGradePreservesProfile(t *testing.T) {
 	require.Equal(t, year+1, k.GradeYear)
 	require.Equal(t, domain.KidStatusActive, k.Status)
 	require.NoError(t, r.AdvanceGrade(ctx, id, 10, year+1, 13, year+4))
+	require.ErrorIs(t, r.SoftDelete(ctx, id), domain.ErrNotFound)
 	k, err = r.GetByID(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, domain.KidStatusGraduated, k.Status)
