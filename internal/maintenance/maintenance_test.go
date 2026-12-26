@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 
 	"paperly/internal/domain"
 	"paperly/internal/metrics"
+	"paperly/internal/repository"
 )
 
 // discardSlog is a silent logger for tests.
@@ -63,6 +65,7 @@ func (f *fakeDBLocator) DBSize(context.Context) (int64, error) { return f.size, 
 
 // fakeTaskStore is an in-memory TaskStore: it records cleanup and collects enqueues.
 type fakeTaskStore struct {
+	backupDay   int
 	years       map[int64]int
 	clearedDays int
 	inserted    []*domain.Task
@@ -89,6 +92,15 @@ func (f *fakeTaskStore) InsertGradeOnce(ctx context.Context, id int64, year int,
 		f.years[id] = year
 	}
 	return err == nil, err
+}
+
+func (f *fakeTaskStore) InsertBackupOnce(ctx context.Context, day int, task *domain.Task) (bool, error) {
+	if day <= f.backupDay {
+		return false, nil
+	}
+	f.backupDay = day
+	_, err := f.Insert(ctx, task)
+	return true, err
 }
 
 func (f *fakeTaskStore) Insert(_ context.Context, t *domain.Task) (int64, error) {
@@ -263,6 +275,7 @@ func TestEnqueueGradeAdvanceIsResilientPerKid(t *testing.T) {
 
 // flakyInsertStore succeeds only on the okAt-th Insert; the rest fail.
 type flakyInsertStore struct {
+	fakeTaskStore
 	okAt int
 	n    int
 }
@@ -284,14 +297,61 @@ func (f *flakyInsertStore) Insert(_ context.Context, t *domain.Task) (int64, err
 	return 0, errors.New("insert failed")
 }
 
+func TestServiceRunRetriesIndependentEnqueues(t *testing.T) {
+	ctx := t.Context()
+	db, err := repository.Open(ctx, filepath.Join(t.TempDir(), "paperly.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.Local)
+	svc, _, _, kids := newService(now)
+	kids.kids = []*domain.Kid{{ID: 7, Grade: 7, GradeYear: 2025, Status: domain.KidStatusActive}}
+	tasks := repository.NewTaskRepoSQLite(db)
+	svc.tasks = tasks
+	_, err = db.Write().ExecContext(ctx, `CREATE TRIGGER reject_tasks BEFORE INSERT ON tasks
+		BEGIN SELECT RAISE(ABORT, 'write failed'); END`)
+	require.NoError(t, err)
+	err = svc.Run(ctx)
+	require.ErrorContains(t, err, "enqueue grade for kid 7")
+	require.ErrorContains(t, err, "enqueue backup task")
+
+	_, err = db.Write().ExecContext(ctx, `DROP TRIGGER reject_tasks;
+		CREATE TRIGGER reject_grades BEFORE INSERT ON tasks WHEN NEW.kind <> 3
+		BEGIN SELECT RAISE(ABORT, 'grade failed'); END`)
+	require.NoError(t, err)
+	require.ErrorContains(t, svc.Run(ctx), "grade failed")
+	backup, err := tasks.Claim(ctx)
+	require.NoError(t, err)
+	require.Equal(t, domain.TaskKindBackup, backup.Kind)
+	require.NoError(t, tasks.Finish(ctx, backup.ID))
+	n, err := tasks.ClearFinished(ctx)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, n)
+
+	_, err = db.Write().ExecContext(ctx, `DROP TRIGGER reject_grades`)
+	require.NoError(t, err)
+	svc.tasks = repository.NewTaskRepoSQLite(db)
+	require.NoError(t, svc.Run(ctx))
+	grade, err := tasks.Claim(ctx)
+	require.NoError(t, err)
+	require.Equal(t, domain.TaskKindAdvanceGrade, grade.Kind)
+	_, err = tasks.Claim(ctx)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+
+	svc.WithClock(func() time.Time { return now.AddDate(0, 0, 1) })
+	require.NoError(t, svc.Run(ctx))
+	backup, err = tasks.Claim(ctx)
+	require.NoError(t, err)
+	require.Equal(t, domain.TaskKindBackup, backup.Kind)
+}
+
 func TestServiceRunDoubleRunIsHarmless(t *testing.T) {
 	svc, repo, tasks, kids := newService(time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC))
 	kids.kids = []*domain.Kid{{ID: 7, Grade: 7, GradeYear: 2025, Status: domain.KidStatusActive}}
 
 	require.NoError(t, svc.Run(context.Background()))
-	require.Len(t, tasks.inserted, 2, "每次 Run：1 条年级推进 + 1 条 backup")
+	require.Len(t, tasks.inserted, 2, "首次运行：1 条年级推进 + 1 条 backup")
 	require.NoError(t, svc.Run(context.Background()))
-	require.Len(t, tasks.inserted, 3, "同学年重试只追加备份")
+	require.Len(t, tasks.inserted, 2, "同日重试不重复入队")
 
 	require.Equal(t, 2, countStr(repo.incs, metrics.MetricMaintenanceSuccess))
 }

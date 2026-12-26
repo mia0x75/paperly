@@ -40,13 +40,11 @@ type DBLocator interface {
 	DBSize(ctx context.Context) (int64, error)
 }
 
-// TaskStore is the task queue interface that maintenance needs (a subset of
-// domain.TaskRepository).
+// TaskStore provides cleanup and durable enqueue cursors for maintenance.
 type TaskStore interface {
 	// ClearOlderThan preserves failed page reorders for recovery.
 	ClearOlderThan(ctx context.Context, days int) (int64, error)
-	// Insert enqueues one pending task and returns its autoincrement id.
-	Insert(ctx context.Context, t *domain.Task) (int64, error)
+	InsertBackupOnce(ctx context.Context, day int, task *domain.Task) (bool, error)
 	InsertGradeOnce(ctx context.Context, kidID int64, year int, task *domain.Task) (bool, error)
 }
 
@@ -147,7 +145,7 @@ func (s *Service) Run(ctx context.Context) error {
 }
 
 // taskHousekeeping is the daily housekeeping of the tasks queue: clean tasks
-// finished 30 days ago + school-year catch-up.
+// finished 30 days ago, catch up school years and schedule the daily backup.
 func (s *Service) taskHousekeeping(ctx context.Context) error {
 	n, err := s.tasks.ClearOlderThan(ctx, maintainTaskRetentionDays)
 	if err != nil {
@@ -156,21 +154,13 @@ func (s *Service) taskHousekeeping(ctx context.Context) error {
 	if n > 0 {
 		s.log.Info("expired tasks cleaned", "rows", n, "keep_days", maintainTaskRetentionDays)
 	}
-	if err := s.enqueueGradeAdvance(ctx); err != nil {
-		return err
-	}
-	return s.enqueueBackup(ctx)
+	return errors.Join(s.enqueueGradeAdvance(ctx), s.enqueueBackup(ctx))
 }
 
-// enqueueBackup enqueues the daily backup task (kind=3).
-//
-// Runs every day: the scheduler guarantees at most one maintenance pass per day,
-// so one backup task is enqueued daily. Deduplication is deliberately skipped —
-// the backup handler is idempotent and, in the Box single-family scenario, a
-// duplicate enqueue is harmless; adding dedup state here would only create
-// another ledger that can drift.
+// Failed maintenance passes can retry on the same local day.
 func (s *Service) enqueueBackup(ctx context.Context) error {
-	if _, err := s.tasks.Insert(ctx, &domain.Task{
+	year, month, day := s.clock().Date()
+	if _, err := s.tasks.InsertBackupOnce(ctx, year*10000+int(month)*100+day, &domain.Task{
 		Kind:     domain.TaskKindBackup,
 		Priority: backupEnqueuePriority,
 		Status:   domain.TaskStatusPending,

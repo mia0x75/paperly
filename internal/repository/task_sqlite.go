@@ -143,14 +143,19 @@ func (r *TaskRepoSQLite) ClearFinished(ctx context.Context) (int64, error) {
 	return res.RowsAffected()
 }
 
+// InsertBackupOnce retains the local calendar day (YYYYMMDD) after task cleanup.
+func (r *TaskRepoSQLite) InsertBackupOnce(ctx context.Context, day int, task *domain.Task) (bool, error) {
+	return r.insertWithCursor(ctx, task, `INSERT INTO cursors(task_name,last_id,last_run_at)
+		VALUES('daily_backup',?,CURRENT_TIMESTAMP) ON CONFLICT(task_name) DO UPDATE SET
+		last_id=excluded.last_id,last_run_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
+		WHERE cursors.last_id < excluded.last_id`, day)
+}
+
 // InsertGradeOnce keeps the enqueue cursor even after finished tasks are cleared.
 // For the same year, recover an overdue enrollment if all matching attempts
 // exhausted their retries or have already aged out of the queue.
 func (r *TaskRepoSQLite) InsertGradeOnce(ctx context.Context, kidID int64, year int, task *domain.Task) (bool, error) {
-	inserted := false
-	err := r.db.WithinTx(ctx, func(tx domain.Tx) error {
-		bound := r.mustBindTx(tx)
-		res, err := bound.writeExt().ExecContext(ctx, `INSERT INTO cursors(task_name,last_id,last_run_at)
+	return r.insertWithCursor(ctx, task, `INSERT INTO cursors(task_name,last_id,last_run_at)
 			VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT(task_name) DO UPDATE SET
 			last_id=excluded.last_id,last_run_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
 			WHERE cursors.last_id < excluded.last_id OR (
@@ -162,7 +167,14 @@ func (r *TaskRepoSQLite) InsertGradeOnce(ctx context.Context, kidID int64, year 
 						json_extract(detail,'$.kid_id')=? AND json_extract(detail,'$.enrolled_year')=? END
 				)
 			)`, fmt.Sprintf("advance_grade:%d", kidID), year, kidID, domain.KidStatusActive, year,
-			domain.TaskKindAdvanceGrade, domain.TaskStatusFailed, domain.TaskMaxRetryCount, kidID, year)
+		domain.TaskKindAdvanceGrade, domain.TaskStatusFailed, domain.TaskMaxRetryCount, kidID, year)
+}
+
+func (r *TaskRepoSQLite) insertWithCursor(ctx context.Context, task *domain.Task, query string, args ...any) (bool, error) {
+	inserted := false
+	err := r.db.WithinTx(ctx, func(tx domain.Tx) error {
+		bound := r.mustBindTx(tx)
+		res, err := bound.writeExt().ExecContext(ctx, query, args...)
 		if err != nil {
 			return err
 		}
