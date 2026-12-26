@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -28,6 +29,7 @@ import (
 	"paperly/internal/repository"
 	"paperly/internal/seed"
 	"paperly/internal/service"
+	"paperly/internal/storage"
 	"paperly/internal/system"
 	"paperly/internal/web"
 	"paperly/internal/worker"
@@ -38,6 +40,54 @@ var (
 	version   = "dev"
 	buildTime = "unknown"
 )
+
+func cleanStaleTemp(ctx context.Context, tasks *repository.TaskRepoSQLite, dir string) error {
+	root := storage.TempTaskDir(dir, "")
+	for _, path := range []string{filepath.Join(dir, "assets"), root} {
+		st, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !st.IsDir() {
+			return fmt.Errorf("invalid staging directory: %s", path)
+		}
+	}
+	dirs, err := tasks.UnfinishedReorderDirs(ctx)
+	if err != nil {
+		return err
+	}
+	keep := make(map[string]bool, len(dirs))
+	for _, rel := range dirs {
+		keep[filepath.Clean(rel)] = true
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return err
+	}
+	cutoff := time.Now().Add(-24 * time.Hour)
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() || len(name) != 32 || keep[filepath.FromSlash(storage.TempTaskRel(name))] {
+			continue
+		}
+		if _, err := hex.DecodeString(name); err != nil {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if info.ModTime().Before(cutoff) {
+			if err := os.RemoveAll(filepath.Join(root, name)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
 
 func main() {
 	// main init failure may panic (AGENTS.md F11: panic allowed only for main init).
@@ -371,6 +421,9 @@ func main() {
 		BeforeServeFunc: func(*http.Server) error {
 			if err := taskRepo.RecoverInterrupted(runCtx); err != nil {
 				return fmt.Errorf("recover interrupted tasks: %w", err)
+			}
+			if err := cleanStaleTemp(runCtx, taskRepo, dataDir); err != nil {
+				logger.Warn("staging cleanup incomplete", "error", err)
 			}
 			jobs.Go(func() { maintenanceScheduler.Run(runCtx) })
 			jobs.Go(func() { worker.Run(runCtx, taskWorker) })

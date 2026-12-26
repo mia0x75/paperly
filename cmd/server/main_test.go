@@ -9,11 +9,39 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"paperly/internal/domain"
+	"paperly/internal/repository"
+	"paperly/internal/storage"
 )
+
+func TestCleanStaleTemp(t *testing.T) {
+	ctx, dir := t.Context(), t.TempDir()
+	db, err := repository.Open(ctx, filepath.Join(dir, "paperly.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	tasks := repository.NewTaskRepoSQLite(db)
+	makeDir := func(age time.Duration) string {
+		token, err := storage.NewTempToken()
+		require.NoError(t, err)
+		path := storage.TempTaskDir(dir, token)
+		require.NoError(t, os.MkdirAll(path, 0o750))
+		old := time.Now().Add(-age)
+		require.NoError(t, os.Chtimes(path, old, old))
+		return path
+	}
+	orphan, owned, recent := makeDir(25*time.Hour), makeDir(25*time.Hour), makeDir(time.Hour)
+	_, err = tasks.Insert(ctx, &domain.Task{Kind: domain.TaskKindReorderPages, Status: domain.TaskStatusFailed,
+		Detail: `{"task_dir":"` + storage.TempTaskRel(filepath.Base(owned)) + `"}`})
+	require.NoError(t, err)
+	require.NoError(t, cleanStaleTemp(ctx, tasks, dir))
+	require.NoDirExists(t, orphan)
+	require.DirExists(t, owned)
+	require.DirExists(t, recent)
+}
 
 func TestNewLoggerWritesStructuredJSON(t *testing.T) {
 	var output bytes.Buffer

@@ -26,6 +26,16 @@ type TaskRepoSQLite struct {
 
 var _ domain.TaskRepository = (*TaskRepoSQLite)(nil)
 
+// UnfinishedReorderDirs includes failed tasks awaiting manual recovery.
+func (r *TaskRepoSQLite) UnfinishedReorderDirs(ctx context.Context) ([]string, error) {
+	var dirs []string
+	if err := r.readExt().SelectContext(ctx, &dirs, `SELECT json_extract(detail,'$.task_dir')
+		FROM tasks WHERE kind=? AND status<>?`, domain.TaskKindReorderPages, domain.TaskStatusDone); err != nil {
+		return nil, fmt.Errorf("read reorder workspaces: %w", err)
+	}
+	return dirs, nil
+}
+
 // RecoverInterrupted runs once after the single server has bound its listener.
 func (r *TaskRepoSQLite) RecoverInterrupted(ctx context.Context) error {
 	_, err := r.writeExt().ExecContext(ctx, `UPDATE tasks SET status = ?, started_at = NULL WHERE status = ?`,
