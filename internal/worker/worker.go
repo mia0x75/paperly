@@ -225,8 +225,16 @@ func runUnit(ctx context.Context, deps Deps, task *domain.Task, handler handlerF
 		log.Info("task finished")
 	case sk != nil:
 		log.Info("task skipped", "reason", sk.reason)
+		return
 	default:
 		log.Error("task execution failed", "err", err)
+		// Fail returns retryable tasks to pending while attempts remain.
+		if retryable && task.RetryCount+1 < domain.TaskMaxRetryCount {
+			return
+		}
+	}
+	if task.Kind == domain.TaskKindBackup {
+		notifyBackup(ctx, deps, task, err)
 	}
 }
 
