@@ -235,11 +235,28 @@ func TestHealthMetricReadErrorDegrades(t *testing.T) {
 }
 
 func TestHealthFilesystemUsage(t *testing.T) {
-	svc, _, _, _, dir := newHealthy(t)
+	svc, _, _, _, _ := newHealthy(t)
 	c := find(svc.Check(context.Background()), "filesystem")
-	require.Equal(t, StatusOK, c.Status)
-	require.Contains(t, c.Value, "KB", "数据目录有 dummy.db，应报出体积")
-	_ = dir
+	require.Contains(t, c.Value, "数据目录 4.0 KB")
+}
+
+func TestFilesystemWarnsOnWholeDiskUsage(t *testing.T) {
+	svc, _, _, _, _ := newHealthy(t)
+	for _, tc := range []struct {
+		free    uint64
+		status  CheckStatus
+		percent string
+	}{
+		{11, StatusOK, "89.0%"}, {10, StatusOK, "90.0%"},
+		{9, StatusWarn, "91.0%"}, {1, StatusWarn, "99.0%"}, {0, StatusWarn, "100.0%"},
+	} {
+		c := svc.checkFilesystem(DiskUsage{Total: 100 << 30, Free: tc.free << 30}, true)
+		require.Equal(t, tc.status, c.Status)
+		require.Contains(t, c.Value, tc.percent)
+	}
+	require.Equal(t, StatusWarn, svc.checkFilesystem(DiskUsage{Total: 1, Free: 2}, true).Status)
+	require.Equal(t, StatusWarn, svc.checkFilesystem(DiskUsage{}, true).Status)
+	require.Equal(t, StatusOK, svc.checkFilesystem(DiskUsage{}, false).Status)
 }
 
 func TestHumanBytes(t *testing.T) {

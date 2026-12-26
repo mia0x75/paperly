@@ -103,7 +103,7 @@ func (s *Service) Check(ctx context.Context) *Report {
 		s.checkDatabase(ctx),
 		s.checkSchemaVersion(ctx),
 		s.checkLastBackup(ctx),
-		s.checkFilesystem(),
+		s.checkFilesystem(filesystemUsage(s.dataDir)),
 		s.checkMaintenanceCursor(ctx),
 	}
 
@@ -186,27 +186,25 @@ func (s *Service) checkLastBackup(ctx context.Context) Check {
 }
 
 // checkFilesystem check 6: data directory usage and free disk space.
-func (s *Service) checkFilesystem() Check {
+func (s *Service) checkFilesystem(usage DiskUsage, supported bool) Check {
 	const key, title = "filesystem", "文件系统"
-	used, err := dirSize(s.dataDir)
+	dirBytes, err := dirSize(s.dataDir)
 	if err != nil {
 		return warn(key, title, "unknown", "统计数据目录失败："+err.Error())
 	}
-	usage, supported := filesystemUsage(s.dataDir)
+	value := "数据目录 " + HumanBytes(dirBytes)
 	if !supported {
-		// Platform does not support statfs (e.g. Windows)—degrade to "report used
-		// only", without fabricating a total.
-		return ok(key, title, HumanBytes(used)+"（本平台不提供剩余空间）", "数据目录统计")
+		return ok(key, title, value, "未获取磁盘容量")
 	}
-	if usage.Free == 0 || usage.Total == 0 {
-		return warn(key, title, HumanBytes(used), "无法读取磁盘容量")
+	if usage.Total == 0 || usage.Free > usage.Total {
+		return warn(key, title, value, "无法读取磁盘容量")
 	}
-	pct := float64(used) / float64(usage.Total) * 100
-	value := fmt.Sprintf("%s / %s（%.1f%%）", HumanBytes(used), HumanBytes(int64(usage.Total)), pct)
+	pct := float64(usage.Total-usage.Free) / float64(usage.Total) * 100
+	value += fmt.Sprintf("，磁盘占用 %.1f%%，剩余 %s / %s", pct, HumanBytes(int64(usage.Free)), HumanBytes(int64(usage.Total)))
 	if pct > 90 {
 		return warn(key, title, value, "磁盘占用超过 90%，请清理或扩容")
 	}
-	return ok(key, title, value, fmt.Sprintf("剩余 %s", HumanBytes(int64(usage.Free))))
+	return ok(key, title, value, "磁盘空间正常")
 }
 
 // checkMaintenanceCursor check 10: daily maintenance cursor.
