@@ -297,8 +297,7 @@ type reorderPagesDetail struct {
 	// FinalOrder is the final page order: "11" (existing page id) or "new_0".
 	FinalOrder []string `json:"final_order"`
 	// PageFiles records the pre-rename page file relative paths (including
-	// deleted pages) — the Worker reads no DB, locating source files solely by
-	// this map.
+	// deleted pages). The Worker uses this map to locate source files.
 	PageFiles map[int64]string `json:"page_files"`
 	// DeletePageIDs are the ids of pages to delete (intersection with PageFiles;
 	// their files are removed).

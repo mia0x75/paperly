@@ -61,7 +61,7 @@ type Deps struct {
 	// Notify writes notification-center rows (backup success/failure, grade advance,
 	// grade-change notices to kids).
 	Notify Notifier
-	// Pages is the page write surface (the reorder task inserts new page rows).
+	// Pages supplies existing page digests and inserts new page rows.
 	Pages PageStore
 }
 
@@ -84,9 +84,9 @@ type KidStore interface {
 	AdvanceGrade(ctx context.Context, id int64, enrolled, fromYear, target, year int) error
 }
 
-// PageStore is the subset of domain.PageRepository that the Worker needs (the reorder task inserts
-// new page rows).
+// PageStore is the subset of domain.PageRepository used by page reordering.
 type PageStore interface {
+	ListByExam(ctx context.Context, examID int64) ([]*domain.Page, error)
 	// InsertIfAbsent batch-inserts new pages, skipping on (exam_id, page_index) conflict; it
 	// returns the number actually inserted, which is the idempotency guarantee for reruns.
 	InsertIfAbsent(ctx context.Context, pages []*domain.Page) (int, error)

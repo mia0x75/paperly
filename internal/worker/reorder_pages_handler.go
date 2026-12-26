@@ -2,8 +2,10 @@ package worker
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -18,15 +20,14 @@ import (
 //
 // Responsibility boundary: the request transaction has already made the DB changes (existing page
 // index/file_path in place, deleted rows removed, the task row enqueued in the same transaction);
-// this handler only moves disk files and inserts new page rows. detail is self-contained with zero
-// DB reads (except InsertIfAbsent)—service and worker do not import each other, so the payload
+// this handler moves disk files, verifies them against existing rows and new-page hashes, then
+// inserts new page rows. Service and worker do not import each other, so the payload
 // struct lives separately on each side with fields that must stay in sync (see
 // service.reorderPagesDetail).
 //
 // Idempotency model (the key to rerun safety: once done, the "old path" may hold *someone else's*
 // file and must no longer be moved as ours):
-//   - staging directory absent → the previous round ran through phase 6 (all in place), so the
-//     whole file phase is skipped;
+//   - staging directory absent → skip moves and verify final contents before accepting a replay;
 //   - directory present, no marker → phase 2 incomplete (phases 3/4 follow in order), so the old
 //     path must belong to this page;
 //   - directory present, marker present → phase 2 complete, only stage/final names are trusted and
@@ -62,13 +63,47 @@ func handleReorderPages(ctx context.Context, deps Deps, task *domain.Task) error
 		"task_id", task.ID, "exam_id", d.ExamID,
 		"delete", len(d.DeletePageIDs), "new", len(d.TempFiles), "total", len(d.FinalOrder))
 
+	if deps.Pages == nil {
+		return nonRetryable(fmt.Errorf("pages dependency not injected"))
+	}
+	// Existing page hashes live in the DB even for old task payloads. Check the
+	// committed positions before moving anything: a stale swap must not run twice.
+	pages, err := deps.Pages.ListByExam(ctx, d.ExamID)
+	if err != nil {
+		return fmt.Errorf("load reordered pages: %w", err)
+	}
+	byIndex := make(map[int]*domain.Page, len(pages))
+	for _, page := range pages {
+		byIndex[page.PageIndex] = page
+	}
+	finalHashes := make(map[string]string, len(d.FinalOrder))
+	for _, item := range p.survivors {
+		page := byIndex[item.newIndex]
+		if page == nil || page.ID != item.id {
+			return fmt.Errorf("reorder target changed for page %d", item.id)
+		}
+		finalHashes[item.absFinal] = page.SHA256
+	}
+	for i, nf := range p.newFiles {
+		want := d.TempFiles[i].SHA256
+		if page := byIndex[nf.newIndex]; page != nil && page.SHA256 != want {
+			return fmt.Errorf("new page position %d already occupied", nf.newIndex)
+		}
+		finalHashes[nf.absFinal] = want
+	}
+
 	taskAbs := filepath.Join(deps.DataDir, filepath.FromSlash(d.TaskDir))
 	if _, err := os.Stat(taskAbs); err != nil {
 		if !os.IsNotExist(err) {
 			return fmt.Errorf("check staging directory %s: %w", d.TaskDir, err)
 		}
-		// Directory absent = the previous round's phase 6 cleared the scene, so all files are
-		// in place and only row inserts remain.
+		// A completed replay has no old files outside the final name set.
+		for _, rel := range d.PageFiles {
+			old := filepath.Join(deps.DataDir, filepath.FromSlash(rel))
+			if _, reused := finalHashes[old]; !reused && fileExists(old) {
+				return fmt.Errorf("reorder left old page file: %s", rel)
+			}
+		}
 	} else {
 		markerPresent := fileExists(filepath.Join(taskAbs, phase2Marker))
 
@@ -157,12 +192,15 @@ func handleReorderPages(ctx context.Context, deps Deps, task *domain.Task) error
 		}
 	}
 
-	// Phase 5: insert new page rows. Rows appear only after the files are in place, so the detail
-	// page image can never 404.
-	if len(d.TempFiles) > 0 {
-		if deps.Pages == nil {
-			return nonRetryable(fmt.Errorf("pages dependency not injected, cannot insert new page rows"))
+	// A lost workspace looks like a completed replay. Even a full set of final
+	// names can still contain the pre-swap bytes. Verify all before inserting any.
+	for filename, want := range finalHashes {
+		if err := verifyReorderedFile(filename, want); err != nil {
+			return err
 		}
+	}
+	// Phase 5: insert new page rows.
+	if len(d.TempFiles) > 0 {
 		newPages := make([]*domain.Page, 0, len(p.newFiles))
 		for i, nf := range p.newFiles {
 			newPages = append(newPages, &domain.Page{
@@ -181,6 +219,25 @@ func handleReorderPages(ctx context.Context, deps Deps, task *domain.Task) error
 	// non-retryable—see the header: phases 1-5 are done, so a rerun's risk outweighs leaving junk.
 	if err := os.RemoveAll(taskAbs); err != nil {
 		return nonRetryable(fmt.Errorf("clean staging directory (files already in place; may be removed manually at %s): %w", d.TaskDir, err))
+	}
+	return nil
+}
+
+func verifyReorderedFile(path, want string) error {
+	if !fileExists(path) {
+		return fmt.Errorf("reordered page file missing: %s", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return fmt.Errorf("open reordered page: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return fmt.Errorf("hash reordered page %s: %w", path, err)
+	}
+	if fmt.Sprintf("%x", h.Sum(nil)) != want {
+		return fmt.Errorf("reordered page SHA256 mismatch: %s", path)
 	}
 	return nil
 }
@@ -208,6 +265,8 @@ type reorderTempFile struct {
 
 // Move plan for one surviving existing page (phases 2/4).
 type reorderPlanItem struct {
+	id       int64
+	newIndex int
 	relOld   string // relative path before rename (for error messages)
 	absOld   string
 	absStage string
@@ -336,6 +395,8 @@ func parseReorderPagesDetail(deps Deps, raw string) (*reorderPlan, error) {
 		relOld := d.PageFiles[id]
 		ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(relOld), "."))
 		plan.survivors = append(plan.survivors, reorderPlanItem{
+			id:       id,
+			newIndex: pos,
 			relOld:   relOld,
 			absOld:   filepath.Join(deps.DataDir, filepath.FromSlash(relOld)),
 			absStage: filepath.Join(taskAbs, fmt.Sprintf("stage_%d.%s", id, ext)),
