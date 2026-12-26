@@ -33,14 +33,31 @@ const ExportFileName = "paperly-backup.tar.gz"
 //   - every tar entry name is a relative fileName, never a path the caller
 //     might have assembled.
 func (s *Service) StreamExport(ctx context.Context, fileName string) (io.ReadCloser, error) {
+	// Register before lookup so retention cannot remove a validated snapshot.
+	s.exportMu.Lock()
+	s.exports[fileName]++
+	s.exportMu.Unlock()
+	release := func() {
+		s.exportMu.Lock()
+		defer s.exportMu.Unlock()
+		s.exports[fileName]--
+		if s.exports[fileName] == 0 {
+			delete(s.exports, fileName)
+		}
+	}
 	dir, err := s.resolveBackupDir(ctx, fileName)
 	if err != nil {
+		release()
 		return nil, err
 	}
 
 	pr, pw := io.Pipe()
 	go func() {
-		pw.CloseWithError(writeExport(ctx, pw, dir, fileName))
+		stop := context.AfterFunc(ctx, func() { pw.CloseWithError(ctx.Err()) })
+		err := writeExport(ctx, pw, dir, fileName)
+		stop()
+		release()
+		pw.CloseWithError(err)
 	}()
 	return pr, nil
 }

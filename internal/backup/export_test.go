@@ -39,10 +39,38 @@ func tarNames(t *testing.T, r io.ReadCloser) []string {
 	return names
 }
 
-// TestStreamExportPacksWholeBackupDir: the export must include db + manifest.
-// Entry names carry the tier directory (weekly/...) so that on extraction you
-// can tell at a glance which tier the package came from; per the requirements,
-// a backup directory only holds db + manifest, no assets.
+func TestRetentionProtectsActiveExports(t *testing.T) {
+	now := fixedNow()
+	svc, _, _, _ := newTestService(t, now)
+	m, _, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	first, err := svc.StreamExport(t.Context(), m.DBFile)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, first.Close()) }()
+	second, err := svc.StreamExport(t.Context(), m.DBFile)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, second.Close()) }()
+	dir := filepath.Join(svc.backupRoot(), m.Tier)
+	for i := 1; i <= WeeklyKeep; i++ {
+		seedSnapshot(t, dir, now.Add(time.Duration(i)*time.Second).Format(backupTimestampLayout))
+	}
+	seedSnapshot(t, dir, now.Add(-time.Second).Format(backupTimestampLayout))
+	pruned, err := svc.applyRetention()
+	require.NoError(t, err)
+	require.Equal(t, 1, pruned, "仅清理未下载的旧备份")
+	_, err = io.Copy(io.Discard, first)
+	require.NoError(t, err)
+	pruned, err = svc.applyRetention()
+	require.NoError(t, err)
+	require.Zero(t, pruned, "第二个下载仍在进行")
+	require.NoError(t, second.Close())
+	require.Eventually(t, func() bool {
+		n, err := svc.applyRetention()
+		return err == nil && n == 1
+	}, time.Second, time.Millisecond)
+	require.NoFileExists(t, filepath.Join(dir, m.DBFile))
+}
+
 func TestStreamExportPacksSelectedSnapshot(t *testing.T) {
 	ctx := context.Background()
 	svc, _, _, _ := newTestService(t, fixedNow())

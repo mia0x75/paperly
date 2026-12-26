@@ -76,6 +76,8 @@ type Info struct {
 type Service struct {
 	// AssetLock also guards worker file moves during the database and asset snapshot.
 	AssetLock sync.Mutex
+	exportMu  sync.Mutex
+	exports   map[string]int
 	opsRepo   domain.OpsRepository
 	metrics   domain.SystemMetricsRepository
 	dataDir   string
@@ -85,6 +87,7 @@ type Service struct {
 // dataDir is the data root; backups are written under <dataDir>/backup/.
 func NewService(opsRepo domain.OpsRepository, metrics domain.SystemMetricsRepository, dataDir string) *Service {
 	return &Service{
+		exports: make(map[string]int),
 		opsRepo: opsRepo,
 		metrics: metrics,
 		dataDir: dataDir,
@@ -253,7 +256,15 @@ func (s *Service) applyRetention() (int, error) {
 		}
 		// names is in descending lexicographic (= timestamp) order, newest first.
 		for _, name := range names[keep:] {
-			if err := os.Remove(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
+			// Removing the DB makes this snapshot invisible to new exports.
+			s.exportMu.Lock()
+			if s.exports[name] > 0 {
+				s.exportMu.Unlock()
+				continue
+			}
+			err := os.Remove(filepath.Join(dir, name))
+			s.exportMu.Unlock()
+			if err != nil && !os.IsNotExist(err) {
 				return pruned, fmt.Errorf("prune backup %s/%s: %w", t, name, err)
 			}
 			stem := name[len(backupFilePrefix) : len(name)-len(".db")]
