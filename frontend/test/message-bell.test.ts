@@ -83,6 +83,19 @@ function clickText(r: MountResult, text: string): void {
 const suite: TestSuite = {
   name: "MessageBell（通知铃铛）",
   cases: [
+    ["消息页删除后铃铛重新查询未读数", async () => {
+      const map = responses({ "DELETE /api/messages/12": null });
+      const r = await mountPage(Inbox, { path: "/messages", responses: map });
+      await flush();
+      r.doc.body.querySelector('button[aria-label="删除通知：备份完成"]')?.dispatchEvent(
+        new r.doc.defaultView!.Event("click", { bubbles: true }),
+      );
+      await flush();
+      map["/api/messages/unread-count"] = { unread_count: 1 };
+      clickText(r, "确认删除");
+      await flush();
+      assert(!!r.doc.body.querySelector('button[title="1 条未读通知"]'), "未打开铃铛也应刷新角标");
+    }],
     ["消息页单条和全部已读同步到铃铛缓存与角标", async () => {
       const r = await mountInbox();
       const unread = () => r.doc.body.querySelectorAll('[role="menuitem"] .bg-destructive').length;

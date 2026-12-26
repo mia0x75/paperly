@@ -251,7 +251,7 @@ async function confirmDelete(): Promise<void> {
   if (target === null) return;
   deleting.value = true;
   try {
-    await messageApi.remove(target.id);
+    await reads.remove(target.id);
     deleteTarget.value = null;
     await reloadAfterDelete();
   } catch (e) {

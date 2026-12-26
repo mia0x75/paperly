@@ -94,7 +94,7 @@
 </template>
 
 <script setup lang="ts">
-import { inject, onMounted, ref } from "vue";
+import { inject, onMounted, ref, watch } from "vue";
 import { routerKey } from "vue-router";
 import DropdownMenu from "./ui/DropdownMenu.vue";
 import Button from "./ui/Button.vue";
@@ -186,6 +186,10 @@ async function refreshCount(): Promise<void> {
     if (reloadCount) void refreshCount();
   }
 }
+
+watch(() => reads.latest, change => {
+  if (change?.deleted) void refreshCount();
+}, { flush: "sync" });
 
 function onOpenChange(open: boolean): void {
   if (!open) return;
