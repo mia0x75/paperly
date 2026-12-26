@@ -373,7 +373,7 @@ func (s *Service) applyRetention(next *Manifest) (int, error) {
 			pruned += count
 			failures = errors.Join(failures, err)
 		}
-		snapshots, err := listBackupFiles(dir)
+		snapshots, err := s.listVerifiedSnapshots(context.Background(), dir)
 		if err != nil {
 			failures = errors.Join(failures, err)
 		}
@@ -521,13 +521,32 @@ func listBackupFiles(dir string) ([]Manifest, error) {
 	return snapshots, failures
 }
 
+// listVerifiedSnapshots keeps only snapshots whose assets and page images verify.
+// Damaged snapshots are reported separately and never count toward retention.
+func (s *Service) listVerifiedSnapshots(ctx context.Context, dir string) ([]Manifest, error) {
+	snapshots, err := listBackupFiles(dir)
+	var failures error
+	if err != nil {
+		failures = errors.Join(failures, err)
+	}
+	usable := snapshots[:0]
+	for _, m := range snapshots {
+		if err := s.verifyExportAssets(ctx, dir, m); err != nil {
+			failures = errors.Join(failures, fmt.Errorf("backup %s is damaged: %w", m.DBFile, err))
+			continue
+		}
+		usable = append(usable, m)
+	}
+	return usable, failures
+}
+
 // List returns the readable snapshots across all tiers and any errors from incomplete tiers.
 func (s *Service) List() ([]Info, error) {
 	var out []Info
 	var failures error
 	for _, t := range tierOrder {
 		dir := filepath.Join(s.backupRoot(), string(t))
-		snapshots, err := listBackupFiles(dir)
+		snapshots, err := s.listVerifiedSnapshots(context.Background(), dir)
 		if err != nil {
 			failures = errors.Join(failures, err)
 		}

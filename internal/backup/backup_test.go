@@ -182,7 +182,15 @@ func TestCreateChecksSnapshotPagesBeforePublishing(t *testing.T) {
 	dir := filepath.Join(svc.backupRoot(), "weekly")
 	require.NoError(t, os.MkdirAll(dir, 0o750))
 	for i := 1; i <= WeeklyKeep; i++ {
-		seedSnapshot(t, dir, fixedNow().Add(-time.Duration(i)*time.Hour).Format(backupTimestampLayout))
+		ts := fixedNow().Add(-time.Duration(i) * time.Hour).Format(backupTimestampLayout)
+		dbPath := filepath.Join(dir, backupFilePrefix+ts+".db")
+		_, err = db.Write().Exec(`VACUUM INTO ?`, dbPath)
+		require.NoError(t, err)
+		info, err := os.Stat(dbPath)
+		require.NoError(t, err)
+		m := Manifest{Timestamp: ts, Tier: "weekly", DBFile: backupFilePrefix + ts + ".db",
+			DBBytes: info.Size(), DBIntegrity: "ok", CreatedAt: fixedNow().Format(time.RFC3339)}
+		require.NoError(t, svc.writeManifest(dir, ts, &m))
 	}
 	_, err = db.Write().Exec(`INSERT INTO exams(id, uploaded_by) VALUES (1,1)`)
 	require.NoError(t, err)
@@ -474,6 +482,13 @@ func TestRetentionRetriesAssetRemoval(t *testing.T) {
 	assets := filepath.Join(dir, copiedDirName("assets", ts))
 	require.NoError(t, os.Mkdir(assets, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(assets, "page"), []byte("page"), 0o600))
+	stem := filepath.Join(dir, backupFilePrefix+ts)
+	blob, err := os.ReadFile(stem + ".manifest.json")
+	require.NoError(t, err)
+	var m Manifest
+	require.NoError(t, json.Unmarshal(blob, &m))
+	m.AssetsBytes = 4
+	require.NoError(t, new(Service).writeManifest(dir, ts, &m))
 	require.NoError(t, os.Chmod(assets, 0o500))
 	defer func() { _ = os.Chmod(assets, 0o750) }()
 	if err := os.WriteFile(filepath.Join(assets, "probe"), nil, 0o600); err == nil {
@@ -482,7 +497,6 @@ func TestRetentionRetriesAssetRemoval(t *testing.T) {
 	n, err := svc.applyRetention(nil)
 	require.ErrorIs(t, err, os.ErrPermission)
 	require.Zero(t, n)
-	stem := filepath.Join(dir, backupFilePrefix+ts)
 	require.NoFileExists(t, stem+".db")
 	require.FileExists(t, stem+".pruning")
 	require.NoError(t, os.Chmod(assets, 0o750))
@@ -621,6 +635,36 @@ func TestBackupRetentionTiersIndependent(t *testing.T) {
 	daily, err := listBackupFiles(filepath.Join(dir, "backup", "daily"))
 	require.NoError(t, err)
 	require.Len(t, daily, 4, "daily 3+1=4 未超 7 不该删")
+}
+
+func TestRetentionDoesNotLetDamagedSnapshotsDisplaceHealthyCopy(t *testing.T) {
+	svc, _, _, root := newTestService(t, time.Date(2026, 9, 7, 3, 0, 0, 0, time.UTC))
+	now := time.Date(2026, 9, 7, 3, 0, 0, 0, time.UTC)
+	svc.nowFn = func() time.Time { return now }
+	require.NoError(t, os.Mkdir(filepath.Join(root, "assets"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "assets", "page.png"), []byte("x"), 0o600))
+
+	var manifests []Manifest
+	for range WeeklyKeep {
+		m, _, err := svc.Create(t.Context())
+		require.NoError(t, err)
+		manifests = append(manifests, *m)
+		now = now.AddDate(0, 0, 7)
+	}
+	// Damage the three newer snapshots by removing their copied image; the directory remains.
+	for _, m := range manifests[1:] {
+		require.NoError(t, os.Remove(filepath.Join(svc.backupRoot(), m.Tier, copiedDirName("assets", m.Timestamp), "page.png")))
+	}
+	svc.nowFn = func() time.Time { return now }
+	newest, _, err := svc.Create(t.Context())
+	require.NoError(t, err)
+
+	_, statErr := os.Stat(filepath.Join(svc.backupRoot(), manifests[0].Tier, manifests[0].DBFile))
+	require.NoError(t, statErr, "oldest healthy snapshot must not be pruned")
+	items, listErr := svc.List()
+	require.ErrorContains(t, listErr, "damaged")
+	require.Len(t, items, 2)
+	require.ElementsMatch(t, []string{manifests[0].DBFile, newest.DBFile}, []string{items[0].FileName, items[1].FileName})
 }
 
 func TestBackupTierFailureIsIsolated(t *testing.T) {
