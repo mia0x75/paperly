@@ -124,13 +124,15 @@ func (r *OpsRepoSQLite) CheckBackupPages(ctx context.Context, path string, check
 		return err
 	}
 	defer func() { _ = conn.Close() }()
-	var unfinished bool
-	if err := conn.GetContext(ctx, &unfinished, `SELECT EXISTS (SELECT 1 FROM tasks WHERE kind=? AND status!=?)`,
-		domain.TaskKindReorderPages, domain.TaskStatusDone); err != nil {
+	// Exhausted reorders remain for manual recovery. Still verify every page below.
+	var taskID int64
+	if err := conn.GetContext(ctx, &taskID, `SELECT COALESCE(MIN(id),0) FROM tasks
+		WHERE kind=? AND status<>? AND NOT (status=? AND retry_count>=?)`,
+		domain.TaskKindReorderPages, domain.TaskStatusDone, domain.TaskStatusFailed, domain.TaskMaxRetryCount); err != nil {
 		return fmt.Errorf("check page reorder: %w", err)
 	}
-	if unfinished {
-		return errors.New("unfinished page reorder; retry backup after reorder completes")
+	if taskID != 0 {
+		return fmt.Errorf("unfinished page reorder (task %d); retry backup after reorder completes", taskID)
 	}
 	if check == nil {
 		return nil

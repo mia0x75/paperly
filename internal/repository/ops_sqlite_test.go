@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +12,23 @@ import (
 
 	"paperly/internal/domain"
 )
+
+func TestBackupReorderRetryLimit(t *testing.T) {
+	ctx, db := t.Context(), openTestDB(t)
+	ops := NewOpsRepoSQLite(db)
+	dest := filepath.Join(t.TempDir(), "snapshot.db")
+	task := &domain.Task{Kind: domain.TaskKindReorderPages, Status: domain.TaskStatusFailed, RetryCount: domain.TaskMaxRetryCount, Detail: "{}"}
+	id, err := NewTaskRepoSQLite(db).Insert(ctx, task)
+	require.NoError(t, err)
+	require.NoError(t, ops.VacuumInto(ctx, dest))
+	require.NoError(t, ops.CheckBackupPages(ctx, dest, nil))
+	for _, status := range []int{domain.TaskStatusPending, domain.TaskStatusRunning, domain.TaskStatusFailed} {
+		_, err := db.Write().ExecContext(ctx, `UPDATE tasks SET status=?,retry_count=? WHERE id=?`, status, domain.TaskMaxRetryCount-1, id)
+		require.NoError(t, err)
+		require.NoError(t, ops.VacuumInto(ctx, dest))
+		require.ErrorContains(t, ops.CheckBackupPages(ctx, dest, nil), fmt.Sprintf("task %d", id))
+	}
+}
 
 func opsCursorRows(t *testing.T, db *DB) {
 	t.Helper()
