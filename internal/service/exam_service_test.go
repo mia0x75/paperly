@@ -176,7 +176,7 @@ func (m *mockPageRepo) ListByExam(_ context.Context, examID int64) ([]*domain.Pa
 
 // RebuildPages replicates the real semantics: delete rows + rewrite index/file_path +
 // record the enqueued task.
-func (m *mockPageRepo) RebuildPages(_ context.Context, examID int64, deletes []int64, reorders []domain.PageReorder, enqueue *domain.Task) (int64, error) {
+func (m *mockPageRepo) RebuildPages(_ context.Context, examID int64, _ []*domain.Page, deletes []int64, reorders []domain.PageReorder, enqueue *domain.Task) (int64, error) {
 	if m.rebuildErr != nil {
 		return 0, m.rebuildErr
 	}

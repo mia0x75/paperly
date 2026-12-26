@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"paperly/internal/domain"
@@ -74,6 +75,51 @@ func insertPageRow(t *testing.T, repo *PageRepoSQLite, examID int64, idx int) *d
 	return &domain.Page{ID: id, ExamID: examID, PageIndex: idx}
 }
 
+func TestRebuildPagesRejectsStaleOrder(t *testing.T) {
+	ctx := t.Context()
+	db := openTestDB(t)
+	repo := NewPageRepoSQLite(db)
+	examID := insertExamForPages(t, db)
+	insertPageRow(t, repo, examID, 1)
+	insertPageRow(t, repo, examID, 2)
+	original, err := repo.ListByExam(ctx, examID)
+	require.NoError(t, err)
+	swap := []domain.PageReorder{
+		{ID: original[1].ID, NewIndex: 1, NewFilePath: original[0].FilePath},
+		{ID: original[0].ID, NewIndex: 2, NewFilePath: original[1].FilePath},
+	}
+	task := &domain.Task{Kind: domain.TaskKindReorderPages, Status: domain.TaskStatusPending,
+		Detail: fmt.Sprintf(`{"exam_id":%d}`, examID)}
+	id, err := repo.RebuildPages(ctx, examID, original, nil, swap, task)
+	require.NoError(t, err)
+	current, err := repo.ListByExam(ctx, examID)
+	require.NoError(t, err)
+	for _, status := range []int{domain.TaskStatusPending, domain.TaskStatusRunning, domain.TaskStatusFailed, domain.TaskStatusDone} {
+		_, err := db.Write().ExecContext(ctx, `UPDATE tasks SET status = ? WHERE id = ?`, status, id)
+		require.NoError(t, err)
+		snapshot := current
+		if status == domain.TaskStatusDone {
+			snapshot = original
+		}
+		_, err = repo.RebuildPages(ctx, examID, snapshot, nil, swap, task)
+		assert.ErrorIs(t, err, domain.ErrInvalidState, "status=%d", status)
+	}
+	insertPageRow(t, repo, examID, 3)
+	_, err = repo.RebuildPages(ctx, examID, current, nil, swap, task)
+	assert.ErrorIs(t, err, domain.ErrInvalidState)
+	pages, err := repo.ListByExam(ctx, examID)
+	require.NoError(t, err)
+	require.Len(t, pages, 3)
+	require.Equal(t, current, pages[:2])
+	require.Equal(t, 3, pages[2].PageIndex)
+	var count int
+	require.NoError(t, db.Read().GetContext(ctx, &count, `SELECT COUNT(*) FROM tasks`))
+	require.Equal(t, 1, count)
+	swap = append(swap, domain.PageReorder{ID: pages[2].ID, NewIndex: 3, NewFilePath: pages[2].FilePath})
+	_, err = repo.RebuildPages(ctx, examID, pages, nil, swap, task)
+	require.NoError(t, err, "完成后允许基于最新页序提交")
+}
+
 // TestPageRepoRebuildPagesWithEnqueue covers the core transaction:
 // deleting pages + reordering + enqueuing the task succeed/rollback together; returns the task id.
 func TestPageRepoRebuildPagesWithEnqueue(t *testing.T) {
@@ -85,7 +131,9 @@ func TestPageRepoRebuildPagesWithEnqueue(t *testing.T) {
 	p2 := insertPageRow(t, repo, examID, 2)
 	p3 := insertPageRow(t, repo, examID, 3)
 
-	taskID, err := repo.RebuildPages(ctx, examID, []int64{p2.ID}, []domain.PageReorder{
+	original, err := repo.ListByExam(ctx, examID)
+	require.NoError(t, err)
+	taskID, err := repo.RebuildPages(ctx, examID, original, []int64{p2.ID}, []domain.PageReorder{
 		{ID: p1.ID, NewIndex: 1, NewFilePath: fmt.Sprintf("/data/exams/%d/page_001.webp", examID)},
 		{ID: p3.ID, NewIndex: 2, NewFilePath: fmt.Sprintf("/data/exams/%d/page_002.webp", examID)},
 	}, &domain.Task{
@@ -133,7 +181,9 @@ func TestPageRepoRebuildPagesRollbackOnError(t *testing.T) {
 	p2 := insertPageRow(t, repo, examID, 2)
 	p3 := insertPageRow(t, repo, examID, 3)
 
-	_, err := repo.RebuildPages(ctx, examID, []int64{p2.ID}, []domain.PageReorder{
+	original, err := repo.ListByExam(ctx, examID)
+	require.NoError(t, err)
+	_, err = repo.RebuildPages(ctx, examID, original, []int64{p2.ID}, []domain.PageReorder{
 		{ID: p1.ID, NewIndex: 1, NewFilePath: "/moved/one.webp"},
 		{ID: p3.ID, NewIndex: 2, NewFilePath: "/moved/two.webp"},
 		{ID: 99999, NewIndex: 3, NewFilePath: "/moved/bogus.webp"}, // missing → ErrNotFound
@@ -159,7 +209,9 @@ func TestPageRepoRebuildPagesWithoutEnqueue(t *testing.T) {
 	examID := insertExamForPages(t, db)
 	p1 := insertPageRow(t, repo, examID, 1)
 
-	taskID, err := repo.RebuildPages(ctx, examID, nil, []domain.PageReorder{
+	original, err := repo.ListByExam(ctx, examID)
+	require.NoError(t, err)
+	taskID, err := repo.RebuildPages(ctx, examID, original, nil, []domain.PageReorder{
 		{ID: p1.ID, NewIndex: 5, NewFilePath: "/data/x/page_005.webp"},
 	}, nil)
 	require.NoError(t, err)
@@ -180,7 +232,9 @@ func TestPageRepoRebuildPagesNotifies(t *testing.T) {
 	examID := insertExamForPages(t, db)
 	p1 := insertPageRow(t, repo, examID, 1)
 
-	taskID, err := repo.RebuildPages(ctx, examID, nil, []domain.PageReorder{
+	original, err := repo.ListByExam(ctx, examID)
+	require.NoError(t, err)
+	taskID, err := repo.RebuildPages(ctx, examID, original, nil, []domain.PageReorder{
 		{ID: p1.ID, NewIndex: 5, NewFilePath: "/data/x/page_005.webp"},
 	}, &domain.Task{Kind: domain.TaskKindReorderPages, Priority: 60, Status: domain.TaskStatusPending})
 	require.NoError(t, err)
@@ -197,7 +251,9 @@ func TestPageRepoRebuildPagesNoNotifyWithoutEnqueue(t *testing.T) {
 	examID := insertExamForPages(t, db)
 	p1 := insertPageRow(t, repo, examID, 1)
 
-	_, err := repo.RebuildPages(ctx, examID, nil, []domain.PageReorder{
+	original, err := repo.ListByExam(ctx, examID)
+	require.NoError(t, err)
+	_, err = repo.RebuildPages(ctx, examID, original, nil, []domain.PageReorder{
 		{ID: p1.ID, NewIndex: 5, NewFilePath: "/data/x/page_005.webp"},
 	}, nil)
 	require.NoError(t, err)

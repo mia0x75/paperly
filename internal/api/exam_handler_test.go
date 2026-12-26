@@ -176,7 +176,7 @@ func (r *fakePageRepo) ListByExam(_ context.Context, examID int64) ([]*domain.Pa
 
 // RebuildPages replicates the real semantics: delete rows + rewrite index/file_path per
 // reorders + bookkeep and enqueue.
-func (r *fakePageRepo) RebuildPages(_ context.Context, examID int64, deletes []int64, reorders []domain.PageReorder, enqueue *domain.Task) (int64, error) {
+func (r *fakePageRepo) RebuildPages(_ context.Context, examID int64, _ []*domain.Page, deletes []int64, reorders []domain.PageReorder, enqueue *domain.Task) (int64, error) {
 	if r.rebuildErr != nil {
 		return 0, r.rebuildErr
 	}

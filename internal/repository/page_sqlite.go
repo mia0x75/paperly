@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"paperly/internal/domain"
@@ -88,12 +89,34 @@ func (r *PageRepoSQLite) ListByExam(ctx context.Context, examID int64) ([]*domai
 // Steps: delete rows → shift page_index by +1000 (makes room and avoids the transient
 // conflict of a UNIQUE(exam_id,page_index) swap) → write back the final page_index/
 // file_path per reorder. Finally enqueue tasks(kind=5).
-func (r *PageRepoSQLite) RebuildPages(ctx context.Context, examID int64, deletes []int64, reorders []domain.PageReorder, enqueue *domain.Task) (int64, error) {
+func (r *PageRepoSQLite) RebuildPages(ctx context.Context, examID int64, original []*domain.Page, deletes []int64, reorders []domain.PageReorder, enqueue *domain.Task) (int64, error) {
 	tx, err := r.db.Write().BeginTxx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("begin rebuild pages: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	// The DB order changes before the worker moves files. Only a completed task
+	// guarantees that the next plan can use those paths as its sources.
+	var unfinished bool
+	if err := tx.GetContext(ctx, &unfinished, `SELECT EXISTS (
+		SELECT 1 FROM tasks WHERE kind = ? AND status != ?
+		AND CASE WHEN json_valid(detail) THEN json_extract(detail, '$.exam_id') END = ?
+	)`, domain.TaskKindReorderPages, domain.TaskStatusDone, examID); err != nil {
+		return 0, fmt.Errorf("check unfinished reorder: %w", err)
+	}
+	if unfinished {
+		return 0, fmt.Errorf("%w: previous page reorder incomplete", domain.ErrInvalidState)
+	}
+	current, err := r.WithTx(tx).ListByExam(ctx, examID)
+	if err != nil {
+		return 0, err
+	}
+	if !slices.EqualFunc(current, original, func(a, b *domain.Page) bool {
+		return a.ID == b.ID && a.PageIndex == b.PageIndex && a.FilePath == b.FilePath && a.SHA256 == b.SHA256
+	}) {
+		return 0, fmt.Errorf("%w: pages changed, reload before reordering", domain.ErrInvalidState)
+	}
 
 	// 1. Delete. The IN placeholder count comes from len(deletes); the count isn't user
 	// input, and every value is bound.

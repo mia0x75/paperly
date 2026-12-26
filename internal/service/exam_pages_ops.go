@@ -100,7 +100,7 @@ func (s *ExamService) PagesOps(ctx context.Context, req PagesOpsReq) (int64, err
 		return 0, fmt.Errorf("marshal reorder detail: %w", err)
 	}
 
-	taskID, err := s.pageRepo.RebuildPages(ctx, req.ExamID, plan.deletes, plan.reorders, &domain.Task{
+	taskID, err := s.pageRepo.RebuildPages(ctx, req.ExamID, pages, plan.deletes, plan.reorders, &domain.Task{
 		Kind:     domain.TaskKindReorderPages,
 		Priority: pagesOpsPriority,
 		Status:   domain.TaskStatusPending,

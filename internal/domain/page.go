@@ -35,7 +35,9 @@ type PageRepository interface {
 	// disk files are never touched". The transient UNIQUE(exam_id, page_index) conflict is avoided by
 	// offsetting everything first, then writing back. enqueue == nil means reorder only. Returns the
 	// enqueued task id (0 when nil).
-	RebuildPages(ctx context.Context, examID int64, deletes []int64, reorders []PageReorder, enqueue *Task) (int64, error)
+	// original is the ordered ListByExam snapshot used to plan the operation. A changed
+	// snapshot or unfinished reorder returns ErrInvalidState before any writes.
+	RebuildPages(ctx context.Context, examID int64, original []*Page, deletes []int64, reorders []PageReorder, enqueue *Task) (int64, error)
 	// InsertIfAbsent batch-inserts pages, skipping a row whose (exam_id, page_index) already exists —
 	// idempotency for reorder-task retries (a row inserted but whose file rename failed is not
 	// inserted twice). Returns the number actually inserted.
