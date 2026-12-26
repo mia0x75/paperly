@@ -15,7 +15,11 @@ LDFLAGS     += -X main.version=$(VERSION) -X \"main.buildTime=$(BUILD_TIME)\"
 
 .DEFAULT_GOAL := build
 
-.PHONY: build run dev test vet lint fmt tidy clean frontend help
+.PHONY: build run dev test check-compose vet lint fmt tidy clean frontend help
+
+## check-compose: 校验容器部署配置和变量插值
+check-compose:
+	docker compose config --quiet
 
 ## build: 编译前端 + 后端到 bin/（前端产物经 go:embed 打入单二进制）
 build: export CGO_ENABLED=0

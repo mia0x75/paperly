@@ -20,7 +20,7 @@ services:
     restart: unless-stopped
     healthcheck:
       # Probe port follows PAPERLY_ADDR (default 8080); /health needs no auth.
-      test: ["CMD-SHELL", "port=${PAPERLY_ADDR##*:}; wget -q -O /dev/null http://127.0.0.1:$${port:-8080}/health || exit 1"]
+      test: ["CMD-SHELL", "port=$${PAPERLY_ADDR##*:}; wget -q -O /dev/null http://127.0.0.1:$${port:-8080}/health || exit 1"]
       interval: 30s
       timeout: 5s
       # First start runs migrations + seed import; give it room before judging.
