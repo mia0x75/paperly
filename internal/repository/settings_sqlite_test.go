@@ -111,31 +111,28 @@ func TestTaskRepoRetryOnlyFailed(t *testing.T) {
 	running := insertTask(t, db, domain.TaskKindBackup, domain.TaskStatusRunning, "{}")
 	done := insertTask(t, db, domain.TaskKindBackup, domain.TaskStatusDone, "{}")
 
-	n, err := repo.Retry(ctx, failed)
+	got, err := repo.Retry(ctx, failed)
 	require.NoError(t, err)
-	require.EqualValues(t, 1, n)
-
-	for _, id := range []int64{running, done} {
-		n, err := repo.Retry(ctx, id)
-		require.NoError(t, err)
-		require.Zero(t, n, "非 failed 任务不应被重试")
-	}
-
-	got, err := repo.GetByID(ctx, failed)
-	require.NoError(t, err)
+	require.Equal(t, failed, got.ID)
 	require.Equal(t, domain.TaskStatusPending, got.Status)
 	require.Equal(t, 1, got.RetryCount)
 	require.Nil(t, got.LastError, "重试必须清掉上次错误，否则日志面板一直显示旧错")
 	require.Nil(t, got.FinishedAt)
+
+	for _, id := range []int64{running, done} {
+		got, err := repo.Retry(ctx, id)
+		require.ErrorIs(t, err, domain.ErrNotFound, "非 failed 任务不应被重试")
+		require.Nil(t, got)
+	}
 }
 
-// TestTaskRepoRetryMissingID: retrying a non-existent task returns 0 rows instead of an error.
+// TestTaskRepoRetryMissingID: retrying a non-existent task returns ErrNotFound.
 func TestTaskRepoRetryMissingID(t *testing.T) {
 	ctx := context.Background()
 	repo := NewTaskRepoSQLite(openTestDB(t))
-	n, err := repo.Retry(ctx, 9999)
-	require.NoError(t, err)
-	require.Zero(t, n)
+	got, err := repo.Retry(ctx, 9999)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	require.Nil(t, got)
 }
 
 func TestTaskRepoClearFinishedKeepsPendingAndRunning(t *testing.T) {

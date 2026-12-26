@@ -115,17 +115,19 @@ func (r *TaskRepoSQLite) GetByID(ctx context.Context, id int64) (*domain.Task, e
 
 // WHERE carries status=failed; this is the atomic "only failed tasks are retryable" expression.
 // Without it, check-then-write could knock a task claimed between calls back to pending,
-// causing double execution. Uses the write pool.
-func (r *TaskRepoSQLite) Retry(ctx context.Context, id int64) (int64, error) {
+// causing double execution. RETURNING captures the updated row before notifying the worker,
+// so a quick worker completion cannot turn the API response into a missing task. Uses the write pool.
+func (r *TaskRepoSQLite) Retry(ctx context.Context, id int64) (*domain.Task, error) {
 	return r.requeue(ctx, id, false)
 }
 
-func (r *TaskRepoSQLite) RecoverReorder(ctx context.Context, id int64) (int64, error) {
+func (r *TaskRepoSQLite) RecoverReorder(ctx context.Context, id int64) (*domain.Task, error) {
 	return r.requeue(ctx, id, true)
 }
 
-func (r *TaskRepoSQLite) requeue(ctx context.Context, id int64, recovery bool) (int64, error) {
-	res, err := r.writeExt().ExecContext(ctx, `
+func (r *TaskRepoSQLite) requeue(ctx context.Context, id int64, recovery bool) (*domain.Task, error) {
+	var t domain.Task
+	err := r.writeExt().GetContext(ctx, &t, `
 UPDATE tasks
 SET status      = ?,
     retry_count = retry_count + 1,
@@ -135,17 +137,20 @@ SET status      = ?,
 WHERE id = ? AND status = ? AND (
     (NOT ? AND retry_count < ?) OR
     (? AND kind = ? AND retry_count = ?)
-)`, domain.TaskStatusPending, id, domain.TaskStatusFailed,
+)
+RETURNING `+taskColumns, domain.TaskStatusPending, id, domain.TaskStatusFailed,
 		recovery, domain.TaskMaxRetryCount, recovery, domain.TaskKindReorderPages, domain.TaskMaxRetryCount)
-	if err != nil {
-		return 0, fmt.Errorf("retry task %d: %w", id, err)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, domain.ErrNotFound
 	}
-	n, err := res.RowsAffected()
-	// Outside an explicit transaction Exec has committed. Tx owners must notify after commit.
-	if err == nil && n == 1 && r.tx == nil && r.notifier != nil {
+	if err != nil {
+		return nil, fmt.Errorf("retry task %d: %w", id, err)
+	}
+	// Outside an explicit transaction the update has committed. Tx owners must notify after commit.
+	if r.tx == nil && r.notifier != nil {
 		r.notifier.Notify()
 	}
-	return n, err
+	return &t, nil
 }
 
 // IN allowlist (done, skipped) rather than NOT IN (pending, running) so future states are

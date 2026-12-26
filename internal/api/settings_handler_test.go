@@ -236,9 +236,9 @@ func (m *memTaskRepo) GetByID(_ context.Context, id int64) (*domain.Task, error)
 	return &domain.Task{ID: id, Status: m.getStatus}, nil
 }
 
-func (m *memTaskRepo) Retry(context.Context, int64) (int64, error) {
+func (m *memTaskRepo) Retry(_ context.Context, id int64) (*domain.Task, error) {
 	m.retryCalls++
-	return 1, nil
+	return &domain.Task{ID: id, Status: domain.TaskStatusPending}, nil
 }
 
 func (m *memTaskRepo) ClearFinished(context.Context) (int64, error) { return 0, nil }

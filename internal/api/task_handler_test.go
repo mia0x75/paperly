@@ -16,7 +16,9 @@ import (
 	"paperly/internal/service"
 )
 
-func (*memTaskRepo) RecoverReorder(context.Context, int64) (int64, error) { return 0, nil }
+func (*memTaskRepo) RecoverReorder(_ context.Context, id int64) (*domain.Task, error) {
+	return &domain.Task{ID: id, Status: domain.TaskStatusPending}, nil
+}
 
 func TestRecoverReorderOnce(t *testing.T) {
 	ctx := t.Context()

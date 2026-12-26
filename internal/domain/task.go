@@ -63,10 +63,11 @@ type TaskRepository interface {
 	CountByStatus(ctx context.Context) (map[int]int, error)
 	// GetByID queries by id; ErrNotFound when missing.
 	GetByID(ctx context.Context, id int64) (*Task, error)
-	// Retry resets a failed task to pending: retry_count+1, clears last_error and finished_at. A
-	// count of 0 means missing, not failed, or out of retries.
-	Retry(ctx context.Context, id int64) (int64, error)
-	RecoverReorder(ctx context.Context, id int64) (int64, error)
+	// Retry resets a failed task to pending and returns the updated row atomically.
+	// ErrNotFound means missing, not failed, or out of retries.
+	Retry(ctx context.Context, id int64) (*Task, error)
+	// RecoverReorder requeues a failed page-reorder task and returns the updated row atomically.
+	RecoverReorder(ctx context.Context, id int64) (*Task, error)
 	// ClearFinished clears done/skipped tasks, returning the deletion count.
 	ClearFinished(ctx context.Context) (int64, error)
 	// Insert enqueues a task (status=pending), returning the auto-increment id.

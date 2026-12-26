@@ -206,7 +206,7 @@ func (f *fakeTaskRepo) CountByStatus(context.Context) (map[int]int, error) {
 	return counts, nil
 }
 
-func (f *fakeTaskRepo) Retry(_ context.Context, id int64) (int64, error) {
+func (f *fakeTaskRepo) Retry(_ context.Context, id int64) (*domain.Task, error) {
 	f.retryCalls++
 	f.retryIDs = append(f.retryIDs, id)
 	for _, task := range f.tasks {
@@ -214,10 +214,10 @@ func (f *fakeTaskRepo) Retry(_ context.Context, id int64) (int64, error) {
 			task.Status = domain.TaskStatusPending
 			task.RetryCount++
 			task.LastError = nil
-			return 1, nil
+			return task, nil
 		}
 	}
-	return 0, nil
+	return nil, domain.ErrNotFound
 }
 
 func (f *fakeTaskRepo) GetByID(_ context.Context, id int64) (*domain.Task, error) {

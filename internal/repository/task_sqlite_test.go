@@ -401,15 +401,21 @@ func TestRetryLimitAndWake(t *testing.T) {
 		id, err := r.WithNotifier(nil).Insert(ctx, &domain.Task{Kind: domain.TaskKindBackup, Status: domain.TaskStatusFailed, RetryCount: count, Detail: `{}`})
 		require.NoError(t, err)
 		wake := &countingNotifier{}
-		n, err := r.WithNotifier(wake).Retry(ctx, id)
-		require.NoError(t, err)
-		want := domain.TaskMaxRetryCount - count
-		if n != int64(want) || wake.n != want {
-			t.Errorf("count=%d updated=%d wakes=%d want=%d", count, n, wake.n, want)
+		got, err := r.WithNotifier(wake).Retry(ctx, id)
+		if count < domain.TaskMaxRetryCount {
+			require.NoError(t, err)
+			require.Equal(t, id, got.ID)
+			require.Equal(t, domain.TaskStatusPending, got.Status)
+			require.Equal(t, domain.TaskMaxRetryCount, got.RetryCount)
+			require.Equal(t, 1, wake.n)
+		} else {
+			require.ErrorIs(t, err, domain.ErrNotFound)
+			require.Nil(t, got)
+			require.Zero(t, wake.n)
+			task, err := r.GetByID(ctx, id)
+			require.NoError(t, err)
+			require.Equal(t, domain.TaskMaxRetryCount, task.RetryCount)
 		}
-		task, err := r.GetByID(ctx, id)
-		require.NoError(t, err)
-		require.Equal(t, domain.TaskMaxRetryCount, task.RetryCount)
 	}
 }
 
