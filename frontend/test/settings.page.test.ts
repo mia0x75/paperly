@@ -539,8 +539,10 @@ const suite: TestSuite = {
 
     ["存储页「立即备份」触发 POST /api/admin/backup", async () => {
       const r = await storage();
+      assertIncludes(r.text, "日备份 7 份、周备份 4 份、月备份 12 份", "分层保留策略");
       clickButton(r.doc, "立即备份");
       await flush();
+      assertEqual(r.calls.filter(c => c.url === "/api/metrics/summary").length, 2, "备份后刷新磁盘用量");
       assert(
         r.calls.some((c) => c.method === "POST" && c.url.includes("/api/admin/backup")),
         "应 POST /api/admin/backup",

@@ -2,7 +2,7 @@
   <section id="section-storage" class="bg-card text-card-foreground flex flex-col gap-4 rounded-xl border p-6 shadow-sm">
     <div class="flex items-center justify-between">
       <h2 class="text-base font-semibold tracking-tight">存储健康与冷备份</h2>
-      <Button variant="outline" icon="refresh" :loading="loading || refreshing" @click="refresh">刷新</Button>
+      <Button variant="outline" icon="refresh" :disabled="backingUp" :loading="loading || refreshing" @click="refresh">刷新</Button>
     </div>
 
     <ErrorState v-if="error !== ''" :message="error" retry-label="重试" @retry="loadAll" />
@@ -35,8 +35,8 @@
         </div>
         <div class="rounded-lg border p-4">
           <dt class="text-muted-foreground text-sm font-normal">上次备份</dt>
-          <dd class="mt-1 text-base font-semibold">{{ backups?.last_backup_at || summary.database.last_backup_at || (backups?.total === 0 ? "从未备份" : "—") }}</dd>
-          <p class="text-muted-foreground mt-1 text-sm font-normal">本地保留最近 7 份历史快照</p>
+          <dd class="mt-1 text-base font-semibold">{{ backups?.last_backup_at || (backups?.total === 0 ? "暂无可读备份" : "—") }}</dd>
+          <p class="text-muted-foreground mt-1 text-sm font-normal">本地最多保留日备份 7 份、周备份 4 份、月备份 12 份</p>
         </div>
       </dl>
     </template>
@@ -44,7 +44,7 @@
     <template v-if="backups">
       <!-- Mobile: two equal-width buttons side by side (grid-cols-2); desktop: inline row. -->
       <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-        <Button variant="outline" class="w-full sm:w-auto" icon="download" :loading="backingUp" @click="createBackup">
+        <Button variant="outline" class="w-full sm:w-auto" icon="download" :disabled="loading" :loading="backingUp" @click="createBackup">
           立即备份
         </Button>
         <Button
@@ -181,8 +181,14 @@ function humanBytes(n: number): string {
 }
 
 async function loadAll(): Promise<void> {
+  if (loading.value || backingUp.value) return;
   loading.value = true;
   backupNotice.value = "";
+  await refreshData();
+  loading.value = false;
+}
+
+async function refreshData(): Promise<void> {
   error.value = "";
   summaryError.value = "";
   await Promise.all([
@@ -194,10 +200,10 @@ async function loadAll(): Promise<void> {
       error.value = e instanceof Error ? e.message : String(e);
     }),
   ]);
-  loading.value = false;
 }
 
 async function createBackup(): Promise<void> {
+  if (loading.value || backingUp.value) return;
   backingUp.value = true;
   backupNotice.value = "";
   error.value = "";
@@ -208,10 +214,9 @@ async function createBackup(): Promise<void> {
       if (!(e instanceof ApiError) || (e.code !== CODE_TIMEOUT && e.code !== 504)) throw e;
       backupNotice.value = "等待备份结果超时，备份可能仍在后台运行。请稍后刷新列表确认，避免重复备份。";
     }
-    backups.value = await settingsApi.backups();
+    await refreshData();
   } catch (e) {
-    if (backupNotice.value) backupNotice.value += "本次列表刷新失败。";
-    else error.value = e instanceof Error ? e.message : String(e);
+    error.value = e instanceof Error ? e.message : String(e);
   } finally {
     backingUp.value = false;
   }
