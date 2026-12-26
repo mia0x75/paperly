@@ -82,6 +82,7 @@ type Info struct {
 type SnapshotStore interface {
 	VacuumInto(context.Context, string) error
 	VerifyFileIntegrity(context.Context, string) (string, error)
+	// A nil callback checks only for unfinished page reorders.
 	CheckBackupPages(context.Context, string, func(domain.Page) error) error
 }
 
@@ -164,6 +165,10 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 	abort := func(cause error) (*Manifest, int, error) {
 		discardBackup(dir, ts)
 		return nil, 0, s.fail(ctx, cause)
+	}
+
+	if err := s.opsRepo.CheckBackupPages(ctx, dbPath, nil); err != nil {
+		return abort(fmt.Errorf("check backup readiness: %w", err))
 	}
 
 	// Step 3: backup the filesystem (assets). The single-machine volume is

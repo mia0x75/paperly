@@ -115,6 +115,9 @@ func (r *OpsRepoSQLite) CheckBackupPages(ctx context.Context, path string, check
 	if unfinished {
 		return errors.New("unfinished page reorder; retry backup after reorder completes")
 	}
+	if check == nil {
+		return nil
+	}
 	rows, err := conn.QueryContext(ctx, `SELECT exam_id, page_index, file_path, sha256 FROM pages`)
 	if err != nil {
 		return err

@@ -159,7 +159,11 @@ func TestCreateChecksSnapshotPagesBeforePublishing(t *testing.T) {
 	require.NoError(t, os.WriteFile(page, []byte("good"), 0o600))
 	_, err = db.Write().Exec(`INSERT INTO tasks(kind) VALUES (?)`, domain.TaskKindReorderPages)
 	require.NoError(t, err)
+	// A premature copy would fail on the broken link before reporting the reorder.
+	broken := filepath.Join(root, "assets", "broken")
+	require.NoError(t, os.Symlink("missing", broken))
 	reject("reorder")
+	require.NoError(t, os.Remove(broken))
 	require.True(t, svc.AssetLock.TryLock())
 	svc.AssetLock.Unlock()
 	_, err = db.Write().Exec(`UPDATE tasks SET status=? WHERE kind=?`, domain.TaskStatusDone, domain.TaskKindReorderPages)
