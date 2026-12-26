@@ -71,6 +71,13 @@ func TestEnsureSeedCopiesOnFirstRun(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(blob), `"subject": "数学"`)
 	require.Contains(t, string(blob), `"prerequisite"`)
+
+	// Atomic copy leaves no temp files behind.
+	entries, err := os.ReadDir(res.SeedDir)
+	require.NoError(t, err)
+	for _, entry := range entries {
+		require.True(t, strings.HasSuffix(entry.Name(), ".json"), "unexpected seed artifact %s", entry.Name())
+	}
 }
 
 func TestEnsureSeedIdempotentDoesNotOverwrite(t *testing.T) {

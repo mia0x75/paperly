@@ -21,6 +21,7 @@ import (
 	"paperly/internal/auth"
 	"paperly/internal/backup"
 	"paperly/internal/config"
+	"paperly/internal/domain"
 	"paperly/internal/health"
 	httpmw "paperly/internal/http/middleware"
 	"paperly/internal/maintenance"
@@ -171,21 +172,10 @@ func main() {
 	// (requireAny, requireParent).
 	authHandler := api.NewAuthHandler(authSvc, requireAny, requireParent)
 
-	// First-start onboarding: if the seed directory is empty, copy the built-in six-subject seed from
-	// embed.FS (idempotent, never overwrites modified files).
-	if seedRes, err := seed.EnsureSeed(dataDir); err != nil {
-		logger.Warn("ensure builtin seed failed", "error", err)
-	} else if len(seedRes.Copied) > 0 {
-		logger.Info("builtin seed bootstrapped", "copied", seedRes.Copied)
-	}
-
-	// subjects dictionary import (idempotent, deduplicated by code).
-	if rows, err := seed.LoadSubjects(ctx, dataDir); err != nil {
-		logger.Warn("load subjects seed failed", "error", err)
-	} else if n, err := subjectRepo.ImportSeed(ctx, rows); err != nil {
-		logger.Warn("import subjects seed failed", "error", err)
-	} else if n > 0 {
-		logger.Info("subjects seed inserted", "inserted", n)
+	// First-start onboarding + subject dictionary import; fail startup with an
+	// actionable error when no usable subject dictionary exists.
+	if err := ensureSubjectDictionary(ctx, dataDir, subjectRepo, logger); err != nil {
+		panic(fmt.Errorf("init subjects: %w", err))
 	}
 
 	// Ops (backup / health check / import / daily maintenance).
@@ -394,6 +384,47 @@ func main() {
 		os.Exit(1)
 	}
 	logger.Info("server stopped")
+}
+
+// subjectDictionary is the subset of domain.SubjectRepository needed to seed and
+// verify the subject dictionary at startup.
+type subjectDictionary interface {
+	ImportSeed(ctx context.Context, rows []*domain.Subject) (int64, error)
+	List(ctx context.Context) ([]*domain.Subject, error)
+}
+
+// ensureSubjectDictionary copies the embedded seed on first start, imports the
+// subjects idempotently, and fails with an actionable error when the database
+// still has no subjects (which would make kid registration impossible).
+func ensureSubjectDictionary(ctx context.Context, dataDir string, repo subjectDictionary, logger *slog.Logger) error {
+	var initErr error
+	if seedRes, err := seed.EnsureSeed(dataDir); err != nil {
+		initErr = fmt.Errorf("ensure builtin seed: %w", err)
+		logger.Warn("ensure builtin seed failed", "error", err)
+	} else if len(seedRes.Copied) > 0 {
+		logger.Info("builtin seed bootstrapped", "copied", seedRes.Copied)
+	}
+	if rows, err := seed.LoadSubjects(ctx, dataDir); err != nil {
+		initErr = fmt.Errorf("load subjects seed: %w", err)
+		logger.Warn("load subjects seed failed", "error", err)
+	} else if n, err := repo.ImportSeed(ctx, rows); err != nil {
+		initErr = fmt.Errorf("import subjects seed: %w", err)
+		logger.Warn("import subjects seed failed", "error", err)
+	} else if n > 0 {
+		logger.Info("subjects seed inserted", "inserted", n)
+	}
+	subjects, err := repo.List(ctx)
+	if err != nil {
+		return fmt.Errorf("check subject dictionary: %w", err)
+	}
+	if len(subjects) == 0 {
+		seedFile := filepath.Join(dataDir, "seed", "subjects.json")
+		if initErr != nil {
+			return fmt.Errorf("no usable subject dictionary: %w; fix or delete %s and restart", initErr, seedFile)
+		}
+		return fmt.Errorf("no usable subject dictionary: %s is empty; restore or delete it and restart", seedFile)
+	}
+	return nil
 }
 
 func newLogger(w io.Writer) *slog.Logger {

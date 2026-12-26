@@ -2,8 +2,17 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"paperly/internal/domain"
 )
 
 func TestNewLoggerWritesStructuredJSON(t *testing.T) {
@@ -17,4 +26,77 @@ func TestNewLoggerWritesStructuredJSON(t *testing.T) {
 	if record["msg"] != "database opened" || record["path"] != "paperly.db" {
 		t.Fatalf("unexpected log record: %#v", record)
 	}
+}
+
+type fakeSubjectDictionary struct {
+	rows    []*domain.Subject
+	listErr error
+}
+
+func (f *fakeSubjectDictionary) ImportSeed(_ context.Context, rows []*domain.Subject) (int64, error) {
+	byCode := make(map[string]bool, len(f.rows))
+	for _, r := range f.rows {
+		byCode[r.Code] = true
+	}
+	var inserted int64
+	for _, r := range rows {
+		if byCode[r.Code] {
+			continue
+		}
+		byCode[r.Code] = true
+		f.rows = append(f.rows, r)
+		inserted++
+	}
+	return inserted, nil
+}
+
+func (f *fakeSubjectDictionary) List(context.Context) ([]*domain.Subject, error) {
+	return f.rows, f.listErr
+}
+
+func discardLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+func TestEnsureSubjectDictionaryBootstraps(t *testing.T) {
+	dir := t.TempDir()
+	repo := &fakeSubjectDictionary{}
+	require.NoError(t, ensureSubjectDictionary(t.Context(), dir, repo, discardLogger()))
+	require.NotEmpty(t, repo.rows)
+	require.FileExists(t, filepath.Join(dir, "seed", "subjects.json"))
+}
+
+func TestEnsureSubjectDictionaryFailsWithActionableError(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		content string
+		wantErr string
+	}{
+		{"corrupt", "{bad json", "parse subjects seed"},
+		{"empty", "[]", "is empty"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			seedDir := filepath.Join(dir, "seed")
+			require.NoError(t, os.MkdirAll(seedDir, 0o750))
+			require.NoError(t, os.WriteFile(filepath.Join(seedDir, "subjects.json"), []byte(tc.content), 0o640))
+
+			err := ensureSubjectDictionary(t.Context(), dir, &fakeSubjectDictionary{}, discardLogger())
+			require.ErrorContains(t, err, "no usable subject dictionary")
+			require.ErrorContains(t, err, tc.wantErr)
+			require.ErrorContains(t, err, filepath.Join("seed", "subjects.json"))
+			require.ErrorContains(t, err, "delete") // actionable recovery instruction
+		})
+	}
+}
+
+func TestEnsureSubjectDictionaryKeepsExistingRows(t *testing.T) {
+	dir := t.TempDir()
+	seedDir := filepath.Join(dir, "seed")
+	require.NoError(t, os.MkdirAll(seedDir, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(seedDir, "subjects.json"), []byte("{bad json"), 0o640))
+
+	repo := &fakeSubjectDictionary{rows: []*domain.Subject{{ID: 1, Code: "chinese", Name: "语文"}}}
+	require.NoError(t, ensureSubjectDictionary(t.Context(), dir, repo, discardLogger()))
+	require.Len(t, repo.rows, 1)
 }

@@ -111,8 +111,32 @@ func copyEmbedded(name, target string) error {
 	if err != nil {
 		return fmt.Errorf("read builtin seed %s: %w", name, err)
 	}
-	if err := os.WriteFile(target, blob, filePerm); err != nil {
-		return fmt.Errorf("write seed file %s: %w", target, err)
+	tmp, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".tmp-*")
+	if err != nil {
+		return fmt.Errorf("create temp seed file %s: %w", target, err)
+	}
+	tmpName := tmp.Name()
+	fail := func(err error) error {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if _, err := tmp.Write(blob); err != nil {
+		return fail(fmt.Errorf("write seed file %s: %w", target, err))
+	}
+	if err := tmp.Chmod(filePerm); err != nil {
+		return fail(fmt.Errorf("chmod seed file %s: %w", target, err))
+	}
+	if err := tmp.Sync(); err != nil {
+		return fail(fmt.Errorf("sync seed file %s: %w", target, err))
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("close seed file %s: %w", target, err)
+	}
+	if err := os.Rename(tmpName, target); err != nil {
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("install seed file %s: %w", target, err)
 	}
 	return nil
 }
