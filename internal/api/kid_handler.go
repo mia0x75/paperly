@@ -102,10 +102,16 @@ func (h *KidHandler) Create(c *echo.Context) error {
 // returns deleted kids (the settings page needs to show and restore soft-deleted
 // students).
 func (h *KidHandler) List(c *echo.Context) error {
+	grade, err := optGradeQuery(c)
+	if err != nil {
+		return fail(c, CodeValidation, err.Error(), c.QueryParam("grade"))
+	}
 	raw := c.QueryParam("status")
 	filter := domain.ListKidsFilter{
-		Grade:          intParam(c, "grade", 0),
 		IncludeDeleted: c.QueryParam("include_deleted") == "true" || raw == "all",
+	}
+	if grade != nil {
+		filter.Grade = *grade
 	}
 	// status is INTEGER (1/2/3); "all" or omitted means no filter. An illegal number
 	// is 400 directly, no silent ignore — otherwise the caller thinks it filtered

@@ -44,6 +44,9 @@ func (r *apiTestRepo) GetByID(_ context.Context, id int64) (*domain.Kid, error) 
 func (r *apiTestRepo) List(_ context.Context, f domain.ListKidsFilter) ([]*domain.Kid, error) {
 	out := make([]*domain.Kid, 0)
 	for _, s := range r.byID {
+		if f.Grade != 0 && s.Grade != f.Grade {
+			continue
+		}
 		if f.Status != 0 && s.Status != f.Status {
 			continue
 		}
@@ -211,6 +214,22 @@ func TestAPICreateKidInvalidBody(t *testing.T) {
 	status, resp := doJSON(t, e, http.MethodPost, "/api/kids", `{not-json`)
 	require.Equal(t, http.StatusBadRequest, status)
 	require.Equal(t, float64(CodeInvalidBody), resp["code"])
+}
+
+func TestAPIListKidsGradeFilter(t *testing.T) {
+	e := newTestServer()
+	status, _ := doJSON(t, e, http.MethodPost, "/api/kids", `{"name":"A","grade":1}`)
+	require.Equal(t, http.StatusOK, status)
+	for _, grade := range []string{"7x", "-1", "0", "13"} {
+		status, resp := doJSON(t, e, http.MethodGet, "/api/kids?grade="+grade, "")
+		require.Equal(t, http.StatusBadRequest, status, grade)
+		require.EqualValues(t, CodeValidation, resp["code"])
+	}
+	for grade, count := range map[string]int{"": 1, "1": 1, "12": 0} {
+		status, resp := doJSON(t, e, http.MethodGet, "/api/kids?grade="+grade, "")
+		require.Equal(t, http.StatusOK, status, grade)
+		require.Len(t, resp["data"], count, grade)
+	}
 }
 
 func TestAPIListKids(t *testing.T) {
