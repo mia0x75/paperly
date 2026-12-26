@@ -326,19 +326,25 @@ func TestBackupCreationSerializedDuringRetention(t *testing.T) {
 	first, _, err := svc.Create(t.Context())
 	require.NoError(t, err)
 	svc.nowFn = func() time.Time { return fixedNow().Add(time.Hour) }
-	checked := false
+	checked := 0
 	ops.onVerify = func(path string) {
 		if filepath.Base(path) != first.DBFile {
 			return
 		}
-		checked = true
+		checked++
 		require.True(t, svc.AssetLock.TryLock())
 		svc.AssetLock.Unlock()
 		require.False(t, svc.createMu.TryLock(), "retention must exclude other creators")
 	}
 	_, _, err = svc.CreateAutomatic(t.Context(), 1)
 	require.NoError(t, err)
-	require.True(t, checked)
+	require.Zero(t, checked, "no deletion possible below the retention limit")
+	for i := 2; i <= WeeklyKeep; i++ {
+		svc.nowFn = func() time.Time { return fixedNow().Add(time.Duration(i) * time.Hour) }
+		_, _, err = svc.Create(t.Context())
+		require.NoError(t, err)
+	}
+	require.Equal(t, 1, checked, "verify before pruning only")
 }
 
 func TestBackupRetentionOutsideAssetLock(t *testing.T) {

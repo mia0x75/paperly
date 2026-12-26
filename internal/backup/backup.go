@@ -395,7 +395,7 @@ func (s *Service) applyRetention(next *Manifest) (int, error) {
 			pruned += count
 			failures = errors.Join(failures, err)
 		}
-		snapshots, err := s.listVerifiedSnapshots(context.Background(), dir)
+		snapshots, err := listBackupFiles(dir)
 		if err != nil {
 			failures = errors.Join(failures, err)
 		}
@@ -406,6 +406,20 @@ func (s *Service) applyRetention(next *Manifest) (int, error) {
 			newestOrder = snapshots[0].retentionOrder()
 		}
 		keep := retentionCounts[t]
+		if len(snapshots) <= keep {
+			continue
+		}
+		// Only a tier about to prune needs a full read. Never let a damaged
+		// snapshot displace a healthy one, even after preflight succeeded.
+		usable := snapshots[:0]
+		for _, m := range snapshots {
+			if err := s.verifyExportAssets(context.Background(), dir, m); err != nil {
+				failures = errors.Join(failures, fmt.Errorf("backup %s is damaged: %w", m.DBFile, err))
+				continue
+			}
+			usable = append(usable, m)
+		}
+		snapshots = usable
 		if len(snapshots) <= keep {
 			continue
 		}
@@ -550,25 +564,6 @@ func listBackupFiles(dir string) ([]Manifest, error) {
 	}
 	slices.Reverse(snapshots) // os.ReadDir sorts timestamped names oldest first.
 	return snapshots, failures
-}
-
-// listVerifiedSnapshots keeps only snapshots whose assets and page images verify.
-// Damaged snapshots are reported separately and never count toward retention.
-func (s *Service) listVerifiedSnapshots(ctx context.Context, dir string) ([]Manifest, error) {
-	snapshots, err := listBackupFiles(dir)
-	var failures error
-	if err != nil {
-		failures = errors.Join(failures, err)
-	}
-	usable := snapshots[:0]
-	for _, m := range snapshots {
-		if err := s.verifyExportAssets(ctx, dir, m); err != nil {
-			failures = errors.Join(failures, fmt.Errorf("backup %s is damaged: %w", m.DBFile, err))
-			continue
-		}
-		usable = append(usable, m)
-	}
-	return usable, failures
 }
 
 // List returns the readable snapshots across all tiers and any errors from incomplete tiers.
