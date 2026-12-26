@@ -36,6 +36,9 @@ build-backend:
 ifeq ($(strip $(PAPERLY_DATA_DIR)),)
 run dev: override export PAPERLY_DATA_DIR := $(CURDIR)/data
 endif
+ifeq ($(strip $(PAPERLY_CONFIG)),)
+run dev: override export PAPERLY_CONFIG = $(PAPERLY_DATA_DIR)/config.json
+endif
 
 ## run: 直接运行后端（不产出二进制）
 run:

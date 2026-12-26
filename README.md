@@ -67,6 +67,7 @@ make build     # 前端(Bun) + 后端 一并编译到 bin/paperly
 
 ```bash
 # make run 和 make dev 默认共用仓库根目录下的 data/；可用 PAPERLY_DATA_DIR 覆盖。
+# 开发配置默认保存在该数据目录的 config.json；可用 PAPERLY_CONFIG 覆盖。
 make run          # go run ./cmd/server（需已有 internal/web/dist 前端产物）
 make dev          # air 热重载（需安装 air）
 cd frontend && bun run dev   # 前端开发代理
