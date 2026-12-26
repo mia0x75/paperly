@@ -352,14 +352,14 @@ func TestRetentionRetriesAssetRemoval(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(assets, "probe"), nil, 0o600); err == nil {
 		t.Skip("filesystem permits writes to read-only directories")
 	}
-	n, err := svc.applyRetention()
+	n, err := svc.applyRetention(nil)
 	require.ErrorIs(t, err, os.ErrPermission)
 	require.Zero(t, n)
 	stem := filepath.Join(dir, backupFilePrefix+ts)
 	require.NoFileExists(t, stem+".db")
 	require.FileExists(t, stem+".pruning")
 	require.NoError(t, os.Chmod(assets, 0o750))
-	n, err = svc.applyRetention()
+	n, err = svc.applyRetention(nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
 	require.NoDirExists(t, assets)
@@ -390,7 +390,7 @@ func TestRetentionResumesInterruptedPrune(t *testing.T) {
 	require.NoError(t, os.RemoveAll(stem+".db"))
 	// Simulate restarting after the DB was removed but assets remain.
 	svc = NewService(&fakeOpsRepo{}, metrics, root)
-	n, err = svc.applyRetention()
+	n, err = svc.applyRetention(nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
 	require.NoDirExists(t, assets)
@@ -407,15 +407,32 @@ func TestRetentionIgnoresUntrustedMarkers(t *testing.T) {
 	blob, err := os.ReadFile(stem + ".manifest.json")
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(stem+".pruning", blob, 0o600))
-	_, err = svc.applyRetention()
+	_, err = svc.applyRetention(nil)
 	require.Error(t, err)
 	require.FileExists(t, stem+".db")
 	require.FileExists(t, stem+".manifest.json")
 	require.NoError(t, os.Remove(stem+".manifest.json"))
 	require.NoError(t, os.WriteFile(stem+".db", []byte("different"), 0o600))
-	_, err = svc.applyRetention()
+	_, err = svc.applyRetention(nil)
 	require.Error(t, err)
 	require.FileExists(t, stem+".db")
+}
+
+func TestRetentionKeepsNewBackupAfterClockRollback(t *testing.T) {
+	now := time.Date(2026, 9, 10, 3, 0, 0, 0, time.UTC)
+	svc, _, _, _ := newTestService(t, now)
+	dir := filepath.Join(svc.backupRoot(), "daily")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	for i := 1; i <= DailyKeep; i++ {
+		seedSnapshot(t, dir, now.Add(time.Duration(i)*time.Hour).Format(backupTimestampLayout))
+	}
+	m, n, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	snapshots, err := listBackupFiles(dir)
+	require.NoError(t, err)
+	require.Len(t, snapshots, DailyKeep)
+	require.Contains(t, snapshots, *m)
 }
 
 func TestBackupRetentionKeepsTierLimits(t *testing.T) {

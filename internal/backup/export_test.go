@@ -55,17 +55,17 @@ func TestRetentionProtectsActiveExports(t *testing.T) {
 		seedSnapshot(t, dir, now.Add(time.Duration(i)*time.Second).Format(backupTimestampLayout))
 	}
 	seedSnapshot(t, dir, now.Add(-time.Second).Format(backupTimestampLayout))
-	pruned, err := svc.applyRetention()
+	pruned, err := svc.applyRetention(nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, pruned, "仅清理未下载的旧备份")
 	_, err = io.Copy(io.Discard, first)
 	require.NoError(t, err)
-	pruned, err = svc.applyRetention()
+	pruned, err = svc.applyRetention(nil)
 	require.NoError(t, err)
 	require.Zero(t, pruned, "第二个下载仍在进行")
 	require.NoError(t, second.Close())
 	require.Eventually(t, func() bool {
-		n, err := svc.applyRetention()
+		n, err := svc.applyRetention(nil)
 		return err == nil && n == 1
 	}, time.Second, time.Millisecond)
 	require.NoFileExists(t, filepath.Join(dir, m.DBFile))

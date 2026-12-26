@@ -195,7 +195,7 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 		return abort(err)
 	}
 
-	pruned, err := s.applyRetention()
+	pruned, err := s.applyRetention(m)
 	if err != nil {
 		// A retention failure does not affect the integrity of this backup: the
 		// files are already complete, only the old ones were not pruned. Log the
@@ -259,10 +259,8 @@ func (s *Service) writeManifest(dir, ts string, m *Manifest) error {
 // applyRetention enforces tiered retention: daily 7 / weekly 4 / monthly 12,
 // returning the number of backups pruned.
 //
-// Idempotent: only timestamp ordering is considered; excess ones are deleted.
-// Deleting also clears the manifest, to avoid orphan manifests pointing at
-// deleted DBs.
-func (s *Service) applyRetention() (int, error) {
+// The current backup takes one slot even if the clock moved backwards.
+func (s *Service) applyRetention(current *Manifest) (int, error) {
 	pruned := 0
 	var failures error
 	for _, t := range tierOrder {
@@ -298,6 +296,9 @@ func (s *Service) applyRetention() (int, error) {
 			continue
 		}
 		for _, m := range snapshots[keep:] {
+			if current != nil && m.Tier == current.Tier && m.Timestamp == current.Timestamp {
+				m = snapshots[keep-1]
+			}
 			count, err := s.prune(dir, m, false)
 			pruned += count
 			failures = errors.Join(failures, err)
