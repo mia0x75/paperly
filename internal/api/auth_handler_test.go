@@ -437,6 +437,13 @@ func TestAuthEndpoints(t *testing.T) {
 			},
 		},
 		{
+			name: "/me 返回毕业状态", method: http.MethodGet, path: "/api/me", token: env.token(t, auth.TypKid, 2, 1, false),
+			wantStatus: http.StatusOK, wantCode: 0,
+			check: func(t *testing.T, b map[string]any) {
+				require.Equal(t, float64(domain.KidStatusGraduated), b["data"].(map[string]any)["status"])
+			},
+		},
+		{
 			name: "/me 无 token 拒", method: http.MethodGet, path: "/api/me",
 			wantStatus: http.StatusUnauthorized, wantCode: CodeUnauthorized,
 		},

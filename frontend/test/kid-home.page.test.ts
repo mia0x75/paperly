@@ -9,7 +9,8 @@
  * are single-scope, so the top row shows the kid's own numbers only.
  */
 import { assert, assertEqual, assertIncludes, assertNotIncludes, type TestSuite } from "./assert";
-import { mountPage } from "./mount";
+import { flush, mountPage } from "./mount";
+import { clickButton } from "./controls";
 import KidHomePage from "../src/pages/KidHomePage.vue";
 import { KID_TOKEN_KEY } from "../src/lib/kidSession";
 
@@ -47,6 +48,14 @@ function session(responses: Record<string, unknown>): {
 const suite: TestSuite = {
   name: "KidHomePage（学生 Dashboard）",
   cases: [
+    ["已毕业孩子直接查看归档入口", async () => {
+      const r = await mountPage(KidHomePage, session({ "/api/me": { ...ME, status: 2 } }));
+      assert(!r.requests.some((u) => u.includes("/api/kid/dashboard")), "不请求在读看板");
+      assertEqual(localStorage.getItem("paperly.kid_id"), "7", "归档沿用孩子身份");
+      clickButton(r.doc, "查看归档试卷");
+      await flush();
+      assertEqual(r.navigations.at(-1), "/kid/exams", "只打开孩子的试卷列表");
+    }],
     ["孩子端不触发家长分布端点、无卡片级筛选", async () => {
       const r = await mountPage(KidHomePage, {
         ...session({ "/api/kid/dashboard": DASHBOARD, "/api/me": ME }),

@@ -495,6 +495,7 @@ export interface MeKid {
   name: string;
   grade: number;
   track: number;
+  status: number;
 }
 
 /** KidAccount is an item of the GET /api/auth/kid-accounts response (kid login page selection list). */

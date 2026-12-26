@@ -56,15 +56,16 @@ func NewMeParent(u *domain.User) MeParent {
 
 // MeKid is the GET /api/me response body (kid-audience branch).
 type MeKid struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	Grade int    `json:"grade"`
-	Track int    `json:"track"`
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Grade  int    `json:"grade"`
+	Track  int    `json:"track"`
+	Status int    `json:"status"`
 }
 
 // NewMeKid maps the current kid.
 func NewMeKid(k *domain.Kid) MeKid {
-	return MeKid{ID: k.ID, Name: k.Name, Grade: k.Grade, Track: k.Track}
+	return MeKid{ID: k.ID, Name: k.Name, Grade: k.Grade, Track: k.Track, Status: k.Status}
 }
 
 // InviteVerifyResponse is the response body for POST /api/kid/invite/verify (anonymous).

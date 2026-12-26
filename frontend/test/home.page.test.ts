@@ -398,6 +398,25 @@ const suite: TestSuite = {
       assert(!monitor.textContent.includes("ok"), "状态不应显示原始文本 ok");
     }],
 
+    ["已选学生毕业后自动选中在读学生", async () => {
+      const r = await mountPage(HomePage, {
+        storage: { "paperly.selected_kid_id": "8" },
+        responses: responses([{ id: 8, status: 2 }, ...KIDS]),
+      });
+      assertEqual(localStorage.getItem("paperly.selected_kid_id"), "7", "更新已选学生");
+      assert(r.requests.some((u) => u.includes("/api/dashboard?kid_id=7")), "请求在读学生看板");
+    }],
+    ["全部毕业时清空选择并提供归档入口", async () => {
+      const r = await mountPage(HomePage, {
+        storage: { "paperly.selected_kid_id": "8" },
+        responses: responses([{ id: 8, status: 2 }]),
+      });
+      assertEqual(localStorage.getItem("paperly.selected_kid_id"), null, "清空已毕业学生");
+      assert(!r.requests.some((u) => u.includes("/api/dashboard")), "不请求看板");
+      clickButton(r.doc, "查看归档试卷");
+      await flush();
+      assertEqual(r.navigations.at(-1), "/exams", "打开试卷列表");
+    }],
     ["没有学生时显示 hero 且不请求 dashboard", async () => {
       const r = await mountPage(HomePage, { responses: responses([], null) });
       assertIncludes(r.text, "还没有学生档案", "空态标题");

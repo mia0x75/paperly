@@ -339,7 +339,8 @@ const kidMismatch = computed(() =>
   !isKid.value
   && exam.value !== null
   && exam.value.kid_id !== null
-  && exam.value.kid_id !== kidStore.selectedId,
+  && exam.value.kid_id !== kidStore.selectedId
+  && kidStore.list.some((k) => k.id === exam.value?.kid_id && k.status === KID_STATUS.ACTIVE),
 );
 const id = Number(route.params.id);
 

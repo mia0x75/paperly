@@ -6,6 +6,13 @@
        Footer are handled by the layout. -->
   <div class="flex flex-col gap-6">
     <ErrorState v-if="error" :message="error" @retry="reload" />
+    <EmptyState
+      v-else-if="graduated"
+      title="你已毕业"
+      description="已归档的试卷仍可查看。"
+      action-label="查看归档试卷"
+      @action="router.push('/kid/exams')"
+    />
 
     <DashboardPanels
       v-else-if="dashboard"
@@ -22,12 +29,14 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
+import { useRouter } from "vue-router";
 import DashboardPanels from "../components/DashboardPanels.vue";
+import EmptyState from "../components/EmptyState.vue";
 import ErrorState from "../components/ErrorState.vue";
 import { authApi } from "../api/auth";
 import { dashboardApi } from "../api/dashboard";
 import { useKidSessionStore } from "../stores/kidSession";
-import type { Dashboard } from "../api/types";
+import { KID_STATUS, type Dashboard } from "../api/types";
 
 /**
  * KidHomePage: the kid home page (`/kid`).
@@ -47,6 +56,8 @@ import type { Dashboard } from "../api/types";
  * the error state.
  */
 const kidSession = useKidSessionStore();
+const router = useRouter();
+const graduated = ref(false);
 
 const trendDays = ref<7 | 30>(30);
 const dashboard = ref<Dashboard | null>(null);
@@ -60,19 +71,15 @@ function onTrendDays(days: 7 | 30): void {
 async function reload(): Promise<void> {
   error.value = "";
   try {
-    // Fetch aggregate + identity in parallel; any failure errors the page
-    // (40100 redirects via the request layer).
-    const [data, me] = await Promise.all([
-      dashboardApi.kidOverview(trendDays.value),
-      authApi.meKid(),
-    ]);
-    dashboard.value = data;
+    const me = await authApi.meKid();
     // Name/kid_id/grade all come from one /api/me call, stored in session so top bar /
     // list / create stay in sync.
     kidSession.setKidName(me.name ?? "");
     kidSession.setKidId(me.id ?? null);
     kidSession.setGrade(me.grade ?? 0);
     kidSession.setTrack(me.track ?? 0);
+    graduated.value = me.status === KID_STATUS.GRADUATED;
+    dashboard.value = graduated.value ? null : await dashboardApi.kidOverview(trendDays.value);
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
     dashboard.value = null;

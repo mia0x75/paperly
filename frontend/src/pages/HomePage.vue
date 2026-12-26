@@ -12,6 +12,13 @@
       action-label="添加第一个孩子"
       @action="goCreateKid"
     />
+    <EmptyState
+      v-else-if="!kidStore.loading && selectedId === null"
+      title="所有学生均已毕业"
+      description="已归档的试卷仍可查看。"
+      action-label="查看归档试卷"
+      @action="router.push('/exams')"
+    />
 
     <template v-else>
       <ErrorState v-if="error" :message="error" @retry="load" />

@@ -51,16 +51,8 @@ export const useKidStore = defineStore("kids", () => {
       // through, the next line's list.value.some would throw and blank the whole page — an empty
       // array is semantically equivalent and cannot explode.
       list.value = (await kidApi.list()) ?? [];
-      // Clear the selection when the currently selected student no longer exists, to avoid a dangling context.
-      if (selectedId.value !== null && !list.value.some((s) => s.id === selectedId.value)) {
-        select(null);
-      }
-      // Default to the "first active student" rather than list[0]:
-      // the list also contains graduated students; setting a graduate as the default current
-      // student would show a parent an empty panel of a kid who has already left.
-      if (selectedId.value === null) {
-        const firstActive = list.value.find((s) => s.status === KID_STATUS.ACTIVE);
-        if (firstActive !== undefined) select(firstActive.id);
+      if (!list.value.some((s) => s.id === selectedId.value && s.status === KID_STATUS.ACTIVE)) {
+        select(list.value.find((s) => s.status === KID_STATUS.ACTIVE)?.id ?? null);
       }
     } catch (e) {
       error.value = e instanceof Error ? e.message : String(e);

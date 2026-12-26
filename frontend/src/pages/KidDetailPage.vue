@@ -22,7 +22,7 @@
         </dl>
 
         <div class="mt-4 flex flex-wrap items-center gap-3">
-          <Button variant="outline" icon="person" @click="setCurrent">
+          <Button v-if="kid.status === KID_STATUS.ACTIVE" variant="outline" icon="person" @click="setCurrent">
             {{ isCurrent ? "当前学生" : "设为当前学生" }}
           </Button>
           <Button variant="outline" icon="description" @click="router.push(`/exams?kid_id=${id}`)">
