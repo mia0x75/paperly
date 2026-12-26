@@ -310,14 +310,16 @@ func TestTaskRepoFailRetryCycle(t *testing.T) {
 	require.Equal(t, 2, got.RetryCount)
 
 	// 3rd failure: 2→3, retries exhausted.
-	_, err = repo.Claim(ctx)
+	claimed, err := repo.Claim(ctx)
 	require.NoError(t, err)
+	require.NotNil(t, claimed.StartedAt)
 	require.NoError(t, repo.Fail(ctx, id, "e3", true))
 	got, err = repo.GetByID(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, domain.TaskStatusFailed, got.Status)
 	require.Equal(t, 3, got.RetryCount)
 	require.NotNil(t, got.FinishedAt, "失败达到上限置 failed 并收尾")
+	require.Equal(t, claimed.StartedAt, got.StartedAt, "最终失败保留最后一次开始时间")
 	require.Equal(t, "e3", *got.LastError)
 }
 
@@ -327,8 +329,9 @@ func TestTaskRepoFailNonRetryable(t *testing.T) {
 	repo := NewTaskRepoSQLite(db)
 
 	id := insertTask(t, db, domain.TaskKindBackup, domain.TaskStatusPending, "{}")
-	_, err := repo.Claim(ctx)
+	claimed, err := repo.Claim(ctx)
 	require.NoError(t, err)
+	require.NotNil(t, claimed.StartedAt)
 
 	require.NoError(t, repo.Fail(ctx, id, "参数越界", false))
 
@@ -336,6 +339,7 @@ func TestTaskRepoFailNonRetryable(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, domain.TaskStatusFailed, got.Status)
 	require.Equal(t, 0, got.RetryCount, "不可重试失败不消耗重试名额")
+	require.Equal(t, claimed.StartedAt, got.StartedAt)
 	require.Equal(t, "参数越界", *got.LastError)
 }
 

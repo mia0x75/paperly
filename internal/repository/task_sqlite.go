@@ -306,12 +306,12 @@ UPDATE tasks
 SET status      = CASE WHEN retry_count + 1 < ? THEN ? ELSE ? END,
     retry_count = CASE WHEN retry_count < ? THEN retry_count + 1 ELSE retry_count END,
     last_error  = ?,
-    started_at  = NULL,
+    started_at  = CASE WHEN retry_count + 1 < ? THEN NULL ELSE started_at END,
     finished_at = CASE WHEN retry_count + 1 < ? THEN NULL ELSE datetime('now') END
 WHERE id = ? AND status = ?`,
 			domain.TaskMaxRetryCount, domain.TaskStatusPending, domain.TaskStatusFailed,
 			domain.TaskMaxRetryCount, lastError,
-			domain.TaskMaxRetryCount, id, domain.TaskStatusRunning)
+			domain.TaskMaxRetryCount, domain.TaskMaxRetryCount, id, domain.TaskStatusRunning)
 		if err != nil {
 			return fmt.Errorf("fail task %d: %w", id, err)
 		}
