@@ -62,6 +62,7 @@ export const taskCases: TestSuite["cases"] = [
   }],
   ["任务操作按服务端资格展示，耗尽的重排可显式恢复", async () => {
     const items = [
+      { id: 4, kind: 5, status: 3, can_retry: false, can_recover: false, retry_count: 4 },
       { id: 3, kind: 3, status: 3, can_retry: true, retry_count: 1 },
       { id: 2, kind: 5, status: 3, can_recover: true, retry_count: 3 },
       { id: 1, kind: 3, status: 3, can_retry: false, retry_count: 3 },
@@ -74,6 +75,8 @@ export const taskCases: TestSuite["cases"] = [
     assertEqual(buttons.filter(b => b.textContent.includes("重试")).length, 1, "只能重试未耗尽任务");
     assertIncludes(r.text, "重试次数已耗尽", "说明耗尽原因");
     assertIncludes(r.text, "请先排除故障，仅可恢复一次", "避免浪费最后一次恢复机会");
+    assertIncludes(r.text, "人工核对", "恢复耗尽后说明后续处理");
+    assertEqual(buttons.filter(b => b.textContent.includes("恢复一次")).length, 1, "仅提供一次恢复");
     assert(buttons.some(b => b.textContent.includes("清理完成") && b.disabled), "失败任务不可清理");
     buttons.find(b => b.textContent.includes("恢复一次"))?.click();
     await flush();

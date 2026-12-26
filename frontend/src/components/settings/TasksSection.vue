@@ -45,7 +45,9 @@
           重试 {{ t.retry_count }} 次
         </span>
         <span v-if="t.status === TASK_STATUS.failed && !t.can_retry" class="text-muted-foreground text-xs">
-          {{ t.can_recover ? "重试次数已耗尽，请先排除故障，仅可恢复一次" : "重试次数已耗尽" }}
+          <template v-if="t.can_recover">重试次数已耗尽，请先排除故障，仅可恢复一次</template>
+          <template v-else-if="t.kind === 5">恢复失败，请保留暂存文件，人工核对试卷文件与数据库。</template>
+          <template v-else>重试次数已耗尽</template>
         </span>
         <span class="ml-auto flex items-center gap-2">
           <Button variant="ghost" size="sm" icon="description" @click="openDetail(t.id)">日志</Button>
