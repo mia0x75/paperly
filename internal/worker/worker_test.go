@@ -1,8 +1,10 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -12,6 +14,42 @@ import (
 
 	"paperly/internal/domain"
 )
+
+func TestRunUnitRetriesOnlyStateWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		result error
+	}{{"finish", nil}, {"skip", skip("obsolete")}, {"fail", errors.New("offline")}} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, failures := range []int{1, 10} {
+				store := &fakeTaskStore{writeErrors: failures}
+				var logs bytes.Buffer
+				deps := Deps{Tasks: store, Log: slog.New(slog.NewTextHandler(&logs, nil))}
+				calls := 0
+				runUnit(t.Context(), deps, &domain.Task{ID: 7}, func(context.Context, Deps, *domain.Task) error {
+					calls++
+					return tc.result
+				})
+				require.Equal(t, 1, calls)
+				if failures == 10 {
+					require.Contains(t, logs.String(), "database busy")
+					require.NotContains(t, logs.String(), "level=INFO")
+					require.Equal(t, 3, store.writes)
+					continue
+				}
+				require.Equal(t, 2, store.writes)
+				switch tc.name {
+				case "finish":
+					require.Equal(t, []int64{7}, store.finished)
+				case "skip":
+					require.Equal(t, "obsolete", store.skipped[7])
+				case "fail":
+					require.Equal(t, failCall{"offline", true}, store.failed[7])
+				}
+			}
+		})
+	}
+}
 
 // One queue drained in one go—backup done, gaps/unknown kinds skipped, then one
 // more idle poll after everything is processed, exiting after Cancel.

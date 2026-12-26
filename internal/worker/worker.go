@@ -193,32 +193,40 @@ func Run(ctx context.Context, deps Deps) {
 	}
 }
 
-// runUnit executes one task and pushes it to a terminal state per the result. A failure to write
-// that state is only logged, not retried: the task has already left pending, and retrying the unit
-// would duplicate side effects.
+// Retry only the running-state update: replaying the handler would duplicate side effects.
 func runUnit(ctx context.Context, deps Deps, task *domain.Task, handler handlerFunc) {
-	log := deps.Log
+	log := deps.Log.With("task_id", task.ID, "kind", task.Kind)
 
 	var sk *errSkipped
+	var nre *errNonRetryable
 	err := handler(ctx, deps, task)
+	retryable := !errors.As(err, &nre)
+	var writeErr error
+	for attempt := 1; ; attempt++ {
+		switch {
+		case err == nil:
+			writeErr = deps.Tasks.Finish(ctx, task.ID)
+		case errors.As(err, &sk):
+			writeErr = deps.Tasks.Skip(ctx, task.ID, sk.reason)
+		default:
+			writeErr = deps.Tasks.Fail(ctx, task.ID, err.Error(), retryable)
+		}
+		if writeErr == nil {
+			break
+		}
+		if attempt == 3 || errors.Is(writeErr, domain.ErrNotFound) || ctx.Err() != nil {
+			log.Error("failed to persist task result", "attempts", attempt, "err", writeErr, "handler_error", err)
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	switch {
 	case err == nil:
-		if ferr := deps.Tasks.Finish(ctx, task.ID); ferr != nil {
-			log.Error("failed to mark task finished", "task_id", task.ID, "kind", task.Kind, "err", ferr)
-		}
-		log.Info("task finished", "task_id", task.ID, "kind", task.Kind)
-	case errors.As(err, &sk):
-		if serr := deps.Tasks.Skip(ctx, task.ID, sk.reason); serr != nil {
-			log.Error("failed to mark task skipped", "task_id", task.ID, "kind", task.Kind, "err", serr)
-		}
-		log.Info("task skipped", "task_id", task.ID, "kind", task.Kind, "reason", sk.reason)
+		log.Info("task finished")
+	case sk != nil:
+		log.Info("task skipped", "reason", sk.reason)
 	default:
-		var nre *errNonRetryable
-		terr := deps.Tasks.Fail(ctx, task.ID, err.Error(), !errors.As(err, &nre))
-		if terr != nil {
-			log.Error("failed to mark task failed", "task_id", task.ID, "kind", task.Kind, "err", terr)
-		}
-		log.Error("task execution failed", "task_id", task.ID, "kind", task.Kind, "err", err)
+		log.Error("task execution failed", "err", err)
 	}
 }
 

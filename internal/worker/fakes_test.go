@@ -28,12 +28,22 @@ type failCall struct {
 
 // In-memory TaskStore: Claim pops the queue in order; Finish/Skip/Fail are recorded.
 type fakeTaskStore struct {
-	onIdle   func()
-	queue    []*domain.Task
-	claimed  []int64
-	finished []int64
-	skipped  map[int64]string
-	failed   map[int64]failCall
+	writeErrors int
+	writes      int
+	onIdle      func()
+	queue       []*domain.Task
+	claimed     []int64
+	finished    []int64
+	skipped     map[int64]string
+	failed      map[int64]failCall
+}
+
+func (f *fakeTaskStore) write() error {
+	f.writes++
+	if f.writes <= f.writeErrors {
+		return errors.New("database busy")
+	}
+	return nil
 }
 
 func (f *fakeTaskStore) Claim(_ context.Context) (*domain.Task, error) {
@@ -50,11 +60,17 @@ func (f *fakeTaskStore) Claim(_ context.Context) (*domain.Task, error) {
 }
 
 func (f *fakeTaskStore) Finish(_ context.Context, id int64) error {
+	if err := f.write(); err != nil {
+		return err
+	}
 	f.finished = append(f.finished, id)
 	return nil
 }
 
 func (f *fakeTaskStore) Skip(_ context.Context, id int64, reason string) error {
+	if err := f.write(); err != nil {
+		return err
+	}
 	if f.skipped == nil {
 		f.skipped = map[int64]string{}
 	}
@@ -63,6 +79,9 @@ func (f *fakeTaskStore) Skip(_ context.Context, id int64, reason string) error {
 }
 
 func (f *fakeTaskStore) Fail(_ context.Context, id int64, lastError string, retryable bool) error {
+	if err := f.write(); err != nil {
+		return err
+	}
 	if f.failed == nil {
 		f.failed = map[int64]failCall{}
 	}
