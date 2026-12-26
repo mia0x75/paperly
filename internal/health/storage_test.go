@@ -20,6 +20,7 @@ func TestMeasureStorageCountsOnlyAssetsNotBackups(t *testing.T) {
 	}
 	writeFile("assets/2026/09/p1.png", 1000)
 	writeFile("assets/notes/p1.txt", 500)
+	writeFile("assets/tmp/token/new_0.webp", 10<<20)
 	writeFile("backup/daily/paperly-2026-09-01.db", 9999)
 
 	usage := MeasureStorage(dir)
