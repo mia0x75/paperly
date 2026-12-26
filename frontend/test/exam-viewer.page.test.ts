@@ -35,6 +35,11 @@ const SUBJECTS = [
   { id: 3, code: "english", name: "英语", sort_order: 0 },
 ];
 
+const LONG_EXAM = {
+  ...EXAM, page_count: 50,
+  pages: Array.from({ length: 50 }, (_, i) => ({ id: i + 1, page_index: i + 1, sha256: `${i}` })),
+};
+
 const KIDS = [
   { id: 7, name: "小明", grade: 9, status: 1 },
   { id: 8, name: "小红", grade: 8, status: 1 },
@@ -129,6 +134,74 @@ function lastBody(r: MountResult, method: string): Record<string, unknown> {
 const suite: TestSuite = {
   name: "ExamViewerPage（查看 / 编辑 / 删除）",
   cases: [
+    ["50 页：画廊与编辑器仅加载可见缩略图，复用在途请求并释放 URL", async () => {
+      const original = globalThis.IntersectionObserver;
+      const visible = new Map<Element, () => void>();
+      globalThis.IntersectionObserver = class {
+        constructor(private callback: (entries: Partial<IntersectionObserverEntry>[]) => void) {}
+        observe(target: Element) { visible.set(target, () => this.callback([{ target, isIntersecting: true }])); }
+        unobserve(target: Element) { visible.delete(target); }
+        disconnect() { visible.clear(); }
+      } as unknown as typeof IntersectionObserver;
+      const revoke = URL.revokeObjectURL;
+      const revoked: string[] = [];
+      URL.revokeObjectURL = (url) => { revoked.push(url); revoke(url); };
+      try {
+        const r = await mountViewer({ exam: LONG_EXAM });
+        const files = () => r.requests.filter((u) => u.endsWith("/file")).map((u) => u.split("/")[3]).join();
+        assertEqual(files(), "1,2", "首屏优先当前页和下一页");
+        const show = [...visible.values()][24]!;
+        show();
+        show();
+        await flush();
+        assertEqual(files(), "1,2,25", "重复通知只发一次请求");
+        const adjacent = [...visible.values()][23]!;
+        clickTitle(r.doc, "第 25 页");
+        adjacent(); // Thumbnail and navigation both request page 24 before the fetch settles.
+        await flush();
+        assertEqual(files(), "1,2,25,24,26", "跳页时预取相邻页");
+        clickButton(r.doc, "放大");
+        await flush();
+        assertEqual(r.doc.querySelector('[data-testid="zoom-image"]')?.getAttribute("src"),
+          r.doc.querySelector('img[alt="P25"]')?.getAttribute("src"), "放大复用同一 URL");
+        r.doc.defaultView!.dispatchEvent(new testWindow.KeyboardEvent("keydown", { key: "Escape" }));
+        await flush();
+        clickButton(r.doc, "编辑试卷页");
+        await flush();
+        [...visible.values()][49]!();
+        await flush();
+        assertEqual(files(), "1,2,25,24,26,50", "编辑器按需加载");
+        assert(!!r.doc.querySelector('img[alt="第 50 页"]'), "编辑器展示预览");
+        const root = r.doc.querySelector("[data-v-app]") as unknown as { __vue_app__: { unmount(): void } };
+        root.__vue_app__.unmount();
+        assertEqual(visible.size, 0, "卸载解除观察");
+        assertEqual(new Set(revoked).size, 6, "卸载回收全部已加载页图");
+      } finally {
+        globalThis.IntersectionObserver = original;
+        URL.revokeObjectURL = revoke;
+      }
+    }],
+    ["无 IntersectionObserver：滚动加载可见页，未加载页可直接跳转", async () => {
+      const original = globalThis.IntersectionObserver;
+      Reflect.deleteProperty(globalThis, "IntersectionObserver");
+      try {
+        const r = await mountViewer({ exam: LONG_EXAM });
+        const files = () => r.requests.filter((u) => u.endsWith("/file"));
+        assertEqual(files().length, 2, "不能回退到全量请求");
+        const thumb = r.doc.querySelector('button[title="第 40 页"]')!;
+        Object.assign(thumb, { getBoundingClientRect: () => ({ top: 20, bottom: 80, left: 10, right: 50 }) });
+        testWindow.dispatchEvent(new testWindow.Event("scroll"));
+        await flush();
+        assertEqual(files()[2], "/api/pages/40/file", "滚动后检查可见性");
+        clickTitle(r.doc, "第 50 页");
+        await flush();
+        assertEqual(files().slice(3).join(), "/api/pages/50/file,/api/pages/49/file", "末页优先当前再前页");
+        const root = r.doc.querySelector("[data-v-app]") as unknown as { __vue_app__: { unmount(): void } };
+        root.__vue_app__.unmount();
+      } finally {
+        globalThis.IntersectionObserver = original;
+      }
+    }],
     ["整理前发出的请求迟到时不能覆盖同一页的新图", async () => {
       const mounting = mountViewer();
       const fetch = globalThis.fetch;

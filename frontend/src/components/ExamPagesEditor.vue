@@ -23,6 +23,7 @@
       <div
         v-for="row in positioned"
         :key="row.it.key"
+        v-page-thumbnail="row.it.pageId"
         class="bg-background rounded-lg border p-2 transition-all"
         :class="row.deleted ? 'opacity-60' : 'hover:border-foreground/40 cursor-grab'"
         :draggable="!saving"
@@ -99,6 +100,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
+import { usePageThumbnail } from "../lib/usePageThumbnail";
 import Button from "./ui/Button.vue";
 import Icon from "./Icon.vue";
 import type { PageOpsPayload, PageSummary } from "../api/types";
@@ -125,9 +127,11 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  visible: [pageId: number];
   close: [];
   save: [payload: PageOpsPayload, files: File[]];
 }>();
+const vPageThumbnail = usePageThumbnail((id) => emit("visible", id));
 
 interface EditItem {
   /** Render key, also the drag-positioning key: existing `p:<id>`, new `n:<seq>`. */

@@ -71,6 +71,7 @@
           :pages="pages"
           :image-urls="pageURLs"
           :saving="pagesOpsSaving"
+          @visible="ensurePageImage"
           @close="pagesEditing = false"
           @save="savePagesOps"
         />
@@ -116,6 +117,7 @@
             <img
               v-if="currentImageURL !== ''"
               :src="currentImageURL"
+              fetchpriority="high"
               :alt="`第 ${currentPage?.page_index ?? 1} 页`"
               class="max-h-[70vh] max-w-full object-contain"
             />
@@ -127,10 +129,12 @@
 
           <!-- Thumbnails + "edit exam pages" button share a bottom-aligned row. -->
           <div class="flex flex-wrap items-end gap-2">
-            <div v-if="pages.length > 1" class="flex flex-wrap gap-2">
+            <div v-if="pages.length > 1" :key="Number(imagesBlocked)" class="flex max-h-36 flex-wrap gap-2 overflow-y-auto p-0.5">
               <button
                 v-for="(p, i) in pages"
                 :key="p.id"
+                v-page-thumbnail="imagesBlocked ? null : p.id"
+                :title="`第 ${i + 1} 页`"
                 type="button"
                 class="h-16 w-12 overflow-hidden rounded border transition-all"
                 :class="i === pageIndex ? 'border-primary ring-2 ring-primary/30' : 'hover:border-foreground/40'"
@@ -292,6 +296,7 @@ import Select from "../components/ui/Select.vue";
 import DatePicker from "../components/ui/DatePicker.vue";
 import { examApi } from "../api/exam";
 import { fetchBlob } from "../api/client";
+import { usePageThumbnail } from "../lib/usePageThumbnail";
 import { settingsApi } from "../api/settings";
 import { subjectApi, type Subject } from "../api/subject";
 import { useKidStore } from "../stores/kid";
@@ -427,16 +432,21 @@ let disposed = false;
 const IMAGE_RETRY_MS = 3000;
 const IMAGE_RETRY_MAX = 15;
 const imageAttempts = new Map<number, number>();
+// Includes scheduled retries and exhausted pages until the next generation.
+const imageRequests = new Set<number>();
+const vPageThumbnail = usePageThumbnail(ensurePageImage);
 const imageTimers = new Set<ReturnType<typeof setTimeout>>();
 
 function ensurePageImage(pageId: number): void {
   // Optimistic placeholder pages (negative id) have no file; skip, or doomed 404s spin 15 retry rounds.
   if (pageId <= 0 || disposed || imagesBlocked.value) return;
-  if (pageURLs.has(pageId)) return;
+  if (pageURLs.has(pageId) || imageRequests.has(pageId)) return;
+  imageRequests.add(pageId);
   const generation = imageGeneration;
   fetchBlob(`/pages/${pageId}/file`)
     .then((blob) => {
       if (generation !== imageGeneration) return;
+      imageRequests.delete(pageId);
       imageAttempts.delete(pageId);
       pageURLs.set(pageId, URL.createObjectURL(blob));
     })
@@ -448,7 +458,9 @@ function ensurePageImage(pageId: number): void {
       if (n > IMAGE_RETRY_MAX) return;
       const timer = setTimeout(() => {
         imageTimers.delete(timer);
-        if (!disposed) ensurePageImage(pageId);
+        if (generation !== imageGeneration) return;
+        imageRequests.delete(pageId);
+        ensurePageImage(pageId);
       }, IMAGE_RETRY_MS);
       imageTimers.add(timer);
     });
@@ -461,9 +473,13 @@ const currentImageURL = computed(() => {
 });
 
 watch(
-  [pages, imagesBlocked],
-  ([list]) => {
-    for (const p of list) ensurePageImage(p.id);
+  [pages, pageIndex, imagesBlocked],
+  ([list, index, blocked]) => {
+    if (blocked) return;
+    for (const i of [index, index - 1, index + 1]) {
+      const page = list[i];
+      if (page) ensurePageImage(page.id);
+    }
   },
   { immediate: true },
 );
@@ -484,6 +500,7 @@ function invalidateImages(): void {
   imageGeneration++;
   for (const timer of imageTimers) clearTimeout(timer);
   imageTimers.clear();
+  imageRequests.clear();
   imageAttempts.clear();
   for (const url of pageURLs.values()) URL.revokeObjectURL(url);
   pageURLs.clear();
