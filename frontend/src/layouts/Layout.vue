@@ -144,7 +144,7 @@ const kidSession = useKidSessionStore();
 onMounted(() => {
   // Parent side prefetches the kid list for other pages; the kid variant skips it to
   // save one /api/kids call.
-  if (!isKid.value && kidStore.list.length === 0) {
+  if (!isKid.value && !kidStore.loading && kidStore.list.length === 0) {
     void kidStore.fetchList();
   }
 });

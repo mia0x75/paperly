@@ -16,6 +16,8 @@ import HomePage from "../src/pages/HomePage.vue";
 import { useKidStore } from "../src/stores/kid";
 import { kidApi } from "../src/api/kid";
 import { Chart } from "chart.js";
+import { h } from "vue";
+import Layout from "../src/layouts/Layout.vue";
 
 /**
  * Response data shaped like the backend GET /api/dashboard (single-scope counts).
@@ -181,6 +183,17 @@ const PERSISTENCE = {
 const suite: TestSuite = {
   name: "HomePage（家长 Dashboard）",
   cases: [
+    ["布局和首页冷启动各端点只请求一次", async () => {
+      const r = await mountPage(() => h(Layout, null, { default: () => h(HomePage) }), {
+        responses: { "/api/messages/unread-count": { unread_count: 0 }, ...responses(KIDS_TWO) },
+      });
+      const calls = ["/api/kids", "/api/dashboard?", "/api/dashboard/persistence", "/api/dashboard/counts"];
+      assertEqual(calls.map(path => r.requests.filter(u => u.includes(path)).length).join(","),
+        "1,1,1,1", `共 ${r.requests.length} 次：${r.requests.join(", ")}`);
+      assertEqual(r.requests.length, 11, "冷启动请求总数");
+      assertEqual(new Set(r.requests).size, r.requests.length, "无重复 URL");
+      assertIncludes(r.text, "本月新增 30", "首行共享全部学生计数");
+    }],
     ["四个卡片切换学生后忽略先发后到的响应", async () => {
       const old = Promise.withResolvers<void>();
       const r = await mountPage(HomePage, { responses: {
@@ -473,6 +486,13 @@ const suite: TestSuite = {
       assert(!monitor.textContent.includes("ok"), "状态不应显示原始文本 ok");
     }],
 
+    ["冷启动保留有效选择且只加载一次", async () => {
+      const r = await mountPage(HomePage, {
+        storage: { "paperly.selected_kid_id": "8" },
+        responses: responses(KIDS_TWO),
+      });
+      assertEqual(r.requests.filter(u => u.includes("/api/dashboard?kid_id=8")).length, 1, "加载已选学生");
+    }],
     ["已选学生毕业后自动选中在读学生", async () => {
       const r = await mountPage(HomePage, {
         storage: { "paperly.selected_kid_id": "8" },

@@ -1,7 +1,7 @@
 <template>
   <div class="flex flex-col gap-8">
     <!-- === ROW 1 - core statistics === -->
-    <!-- The first three cards on the parent side self-fetch counts for "all / one kid", each with its
+    <!-- The first three cards on the parent side share initial counts, each with its
           own filter; on the kid side the dashboard data is already kid-scoped, so use it directly (no filter).
           The 4th card is the storage growth trend (two-line chart): volume has no kid/all distinction
           (a Box machine shares one data directory), so both sides show the same card. -->
@@ -9,8 +9,6 @@
           only laying out four above 1280 would keep common 1024~1280 laptops at 2x2,
           while the four cards do fit at that width. -->
     <section class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      <!-- Parent side: the first three self-fetch + card-level "all / one kid" filter (single count).
-            Kid side: dashboard data is already kid-scoped, no filter, single count. -->
       <template v-if="isKid">
         <KpiCard
           icon="description"
@@ -32,9 +30,9 @@
         />
       </template>
       <template v-else>
-        <ScopeKpiCard icon="description" title="归档试卷总数" metric="total" />
-        <ScopeKpiCard icon="upload" title="本月新增试卷" metric="this_month" />
-        <ScopeKpiCard icon="picture_as_pdf" title="电子化总页数" metric="pages" />
+        <ScopeKpiCard icon="description" title="归档试卷总数" metric="total" :initial-counts="initialCounts" />
+        <ScopeKpiCard icon="upload" title="本月新增试卷" metric="this_month" :initial-counts="initialCounts" />
+        <ScopeKpiCard icon="picture_as_pdf" title="电子化总页数" metric="pages" :initial-counts="initialCounts" />
       </template>
       <!-- 4th card: the former "pending background tasks" is replaced by the storage growth trend.
            Task state is still visible in ROW5 health checks and the settings page, whereas "are the
@@ -155,6 +153,7 @@ import ScopeKpiCard from "./ScopeKpiCard.vue";
 import StorageTrendCard from "./StorageTrendCard.vue";
 import SubjectDonut from "./SubjectDonut.vue";
 import { subjectApi, type Subject } from "../api/subject";
+import { dashboardApi } from "../api/dashboard";
 import { useKidStore } from "../stores/kid";
 import { useLatestRequest } from "../lib/useLatestRequest";
 import {
@@ -220,6 +219,8 @@ const emit = defineEmits<{ "update:trendDays": [days: 7 | 30] }>();
 const { resolved } = useThemeMode();
 
 // -- ROW 1 subtext ------------------------------------------
+
+const initialCounts = props.isKid ? undefined : dashboardApi.scopeCounts();
 
 /**
  * Month-over-month delta for the "new this month" card. Numerator is this_month, not

@@ -77,7 +77,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { storeToRefs } from "pinia";
 import DashboardPanels from "../components/DashboardPanels.vue";
 import LegendChip from "../components/LegendChip.vue";
 import EmptyState from "../components/EmptyState.vue";
@@ -100,7 +99,8 @@ import type { Dashboard, KidPersistence, MetricsSummary } from "../api/types";
  */
 const router = useRouter();
 const kidStore = useKidStore();
-const { selectedId, list } = storeToRefs(kidStore);
+// Wait for the list to validate the persisted selection before requesting a dashboard.
+const selectedId = computed(() => kidStore.list.length ? kidStore.selectedId : null);
 
 const trendDays = ref<7 | 30>(30);
 const dashboard = ref<Dashboard | null>(null);
@@ -113,7 +113,7 @@ const allKids = ref<KidPersistence[] | null>(null);
  * Show the empty state only when loading finished with no kids: test list, not
  * selectedId — selectedId is also null mid-load and would flash the empty state.
  */
-const showEmpty = computed(() => !kidStore.loading && list.value.length === 0);
+const showEmpty = computed(() => !kidStore.loading && kidStore.list.length === 0);
 
 const healthColumns: TableColumn[] = [
   { key: "title", title: "检查项" },
@@ -210,13 +210,12 @@ async function loadMetrics(): Promise<void> {
   }
 }
 
-watch([selectedId, trendDays], () => void load());
+watch([selectedId, trendDays], () => void load(), { immediate: true });
 
-onMounted(async () => {
-  if (list.value.length === 0) {
-    await kidStore.fetchList();
+onMounted(() => {
+  if (!kidStore.loading && kidStore.list.length === 0) {
+    void kidStore.fetchList();
   }
-  void load();
   void loadMetrics();
 });
 </script>

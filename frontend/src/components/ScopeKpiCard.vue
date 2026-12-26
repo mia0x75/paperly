@@ -6,7 +6,7 @@
     :subtext="subtext"
     :loading="loading"
     :error="error"
-    @retry="load"
+    @retry="load()"
   >
     <template #action>
       <KidScopeFilter v-model="kidId" />
@@ -35,7 +35,12 @@ import type { ScopeCounts } from "../api/types";
  */
 type KpiMetric = "total" | "this_month" | "pages";
 
-const props = defineProps<{ icon: IconName; title: string; metric: KpiMetric }>();
+const props = defineProps<{
+  icon: IconName;
+  title: string;
+  metric: KpiMetric;
+  initialCounts?: Promise<ScopeCounts>;
+}>();
 
 const kidId = ref<number | null>(null);
 const counts = ref<ScopeCounts | null>(null);
@@ -43,12 +48,12 @@ const loading = ref(true);
 const error = ref("");
 
 const startRequest = useLatestRequest();
-async function load(): Promise<void> {
+async function load(initial?: Promise<ScopeCounts>): Promise<void> {
   const current = startRequest();
   error.value = "";
   loading.value = true;
   try {
-    const result = await dashboardApi.scopeCounts(kidId.value ?? undefined);
+    const result = await (initial ?? dashboardApi.scopeCounts(kidId.value ?? undefined));
     if (current()) counts.value = result;
   } catch (e) {
     if (!current()) return;
@@ -60,7 +65,7 @@ async function load(): Promise<void> {
 }
 
 watch(kidId, () => void load());
-onMounted(load);
+onMounted(() => load(props.initialCounts));
 
 const value = computed(() => {
   const c = counts.value;
