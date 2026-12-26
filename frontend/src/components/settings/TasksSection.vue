@@ -6,7 +6,7 @@
            own full-width row below; desktop: single inline row. DOM order puts the
            full-width button last so col-span-2 lands it on its own row. -->
       <div class="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
-        <Select v-model="status" :options="statusOptions" class="w-full sm:w-32" @change="load" />
+        <Select v-model="status" :options="statusOptions" class="w-full sm:w-32" @change="changeStatus" />
         <Button variant="outline" class="w-full sm:w-auto" icon="refresh" :loading="loading || refreshing" @click="refresh">刷新</Button>
         <Button
           variant="outline"
@@ -83,7 +83,7 @@
       >
     </div>
 
-    <Button v-if="hasMore" variant="ghost" size="sm" class="self-center" @click="loadMore">
+    <Button v-if="hasMore && !error" variant="ghost" size="sm" class="self-center" :loading="loading" @click="loadMore">
       加载更多
     </Button>
 
@@ -225,6 +225,7 @@ const clearing = ref(false);
 const error = ref("");
 const nextCursor = ref(0);
 const hasMore = ref(false);
+let request = 0;
 
 const detailOpen = ref(false);
 const detail = ref<TaskDetail | null>(null);
@@ -286,6 +287,7 @@ async function copyText(text: string): Promise<void> {
 }
 
 onUnmounted(() => {
+  request++;
   // A pending "copied" hint must not fire after unmount (nor keep the timer alive).
   if (copiedTimer !== null) {
     clearTimeout(copiedTimer);
@@ -346,35 +348,41 @@ function queryStatus(): number | undefined {
   return status.value === ALL_STATUS ? undefined : status.value;
 }
 
-async function load(): Promise<void> {
+function changeStatus(): void {
+  tasks.value = [];
+  canClear.value = false;
+  void load();
+}
+
+function load(): Promise<void> {
+  nextCursor.value = 0;
+  hasMore.value = false;
+  return loadPage(0);
+}
+
+function loadMore(): void {
+  if (!loading.value && hasMore.value) void loadPage(nextCursor.value);
+}
+
+async function loadPage(cursor: number): Promise<void> {
+  const current = ++request;
+  refreshing.value = false;
   loading.value = true;
   error.value = "";
   try {
-    const res = await settingsApi.tasks({ status: queryStatus(), cursor: 0, limit: 50 });
-    tasks.value = res.items;
+    const res = await settingsApi.tasks({ status: queryStatus(), cursor, limit: 50 });
+    if (current !== request) return;
+    tasks.value = cursor ? [...tasks.value, ...res.items] : res.items;
     canClear.value = [TASK_STATUS.done, TASK_STATUS.skipped].some(s =>
-      (res.counts[s] ?? 0) > 0 || res.items.some(t => t.status === s),
+      (res.counts[s] ?? 0) > 0 || tasks.value.some(t => t.status === s),
     );
     nextCursor.value = res.next_cursor;
     hasMore.value = res.has_more;
   } catch (e) {
+    if (current !== request) return;
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
-    loading.value = false;
-  }
-}
-
-async function loadMore(): Promise<void> {
-  loading.value = true;
-  try {
-    const res = await settingsApi.tasks({ status: queryStatus(), cursor: nextCursor.value, limit: 50 });
-    tasks.value = [...tasks.value, ...res.items];
-    nextCursor.value = res.next_cursor;
-    hasMore.value = res.has_more;
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
-  } finally {
-    loading.value = false;
+    if (current === request) loading.value = false;
   }
 }
 
@@ -418,6 +426,13 @@ async function clearFinished(): Promise<void> {
   }
 }
 
-const { refreshing, refresh } = useRefresh(load);
+const refreshing = ref(false);
+async function refresh(): Promise<void> {
+  const pending = useRefresh(load).refresh();
+  const current = request;
+  refreshing.value = true;
+  await pending;
+  if (current === request) refreshing.value = false;
+}
 onMounted(load);
 </script>
