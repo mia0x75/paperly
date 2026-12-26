@@ -12,7 +12,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"paperly/internal/backup"
 	"paperly/internal/domain"
+	"paperly/internal/repository"
 	"paperly/internal/storage"
 )
 
@@ -27,6 +29,76 @@ type fakePageStore struct {
 
 func (f *fakePageStore) ListByExam(context.Context, int64) ([]*domain.Page, error) {
 	return append(f.existing, f.inserted...), nil
+}
+
+func TestBackupAfterReplacementRecovery(t *testing.T) {
+	ctx, root := t.Context(), t.TempDir()
+	db, err := repository.Open(ctx, filepath.Join(root, "paperly.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	_, err = db.Write().Exec(`INSERT INTO exams(id,uploaded_by) VALUES (1,1)`)
+	require.NoError(t, err)
+	pages, tasks := repository.NewPageRepoSQLite(db), repository.NewTaskRepoSQLite(db)
+	svc := backup.NewService(repository.NewOpsRepoSQLite(db), repository.NewSystemMetricRepoSQLite(db), root)
+	d := storage.ReorderPagesDetail{ExamID: 1, TaskDir: storage.TempTaskRel("replacement"),
+		FinalOrder: []string{"1", "new_0"}, DeletePageIDs: []int64{2}, PageFiles: map[int64]string{}}
+	require.NoError(t, os.MkdirAll(storage.PageDir(root, 1), 0o750))
+	for i, body := range []string{"first", "old"} {
+		rel := storage.PageRel(1, i+1, "webp")
+		require.NoError(t, os.WriteFile(filepath.Join(root, rel), []byte(body), 0o600))
+		id, err := pages.Insert(ctx, &domain.Page{ExamID: 1, PageIndex: i + 1, FilePath: rel, SHA256: reorderSHA(body)})
+		require.NoError(t, err)
+		d.PageFiles[id] = rel
+	}
+	file := d.TaskDir + "/new_0.webp"
+	d.TempFiles = []storage.ReorderTempFile{{Path: file, SHA256: reorderSHA("new")}}
+	require.NoError(t, os.MkdirAll(filepath.Join(root, d.TaskDir), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(root, file), []byte("new"), 0o600))
+	marker := filepath.Join(root, d.TaskDir, phase2Marker)
+	require.NoError(t, os.Mkdir(marker, 0o750)) // Reproducible I/O fault before the first move.
+	raw, err := json.Marshal(d)
+	require.NoError(t, err)
+	original, err := pages.ListByExam(ctx, 1)
+	require.NoError(t, err)
+	id, err := pages.RebuildPages(ctx, 1, original, d.DeletePageIDs, []domain.PageReorder{{ID: 1, NewIndex: 1, NewFilePath: d.PageFiles[1]}},
+		&domain.Task{Kind: domain.TaskKindReorderPages, Detail: string(raw)})
+	require.NoError(t, err)
+	deps := testDeps()
+	deps.DataDir, deps.Tasks, deps.Pages = root, tasks, pages
+	run := func() {
+		job, err := tasks.Claim(ctx)
+		require.NoError(t, err)
+		runUnit(ctx, deps, job, handleReorderPages)
+	}
+	for range domain.TaskMaxRetryCount {
+		run()
+	}
+	_, _, err = svc.Create(ctx)
+	require.ErrorContains(t, err, "missing pages")
+	require.NoError(t, os.Remove(marker))
+	_, err = tasks.RecoverReorder(ctx, id)
+	require.NoError(t, err)
+	run()
+	m, _, err := svc.Create(ctx)
+	require.NoError(t, err)
+	dir := filepath.Join(root, "backup", m.Tier)
+	restored := t.TempDir()
+	require.NoError(t, os.CopyFS(filepath.Join(restored, "assets"), os.DirFS(filepath.Join(dir, "assets_"+m.Timestamp))))
+	data, err := os.ReadFile(filepath.Join(dir, m.DBFile))
+	require.NoError(t, err)
+	path := filepath.Join(restored, "paperly.db")
+	require.NoError(t, os.WriteFile(path, data, 0o600))
+	copyDB, err := repository.Open(ctx, path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, copyDB.Close()) })
+	rows, err := repository.NewPageRepoSQLite(copyDB).ListByExam(ctx, 1)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	for i, want := range []string{"first", "new"} {
+		got, err := os.ReadFile(filepath.Join(restored, rows[i].FilePath))
+		require.NoError(t, err)
+		require.Equal(t, want, string(got))
+	}
 }
 
 func reorderSHA(body string) string {
