@@ -113,6 +113,15 @@
       </template>
     </Modal>
 
+    <ConfirmDialog
+      :show="pendingUpdate !== null"
+      title="替换已选学科"
+      message="当前已自定义学科。更改年级阶段将用新范围的默认学科替换这些选择，是否继续？"
+      confirm-label="确认替换"
+      @cancel="pendingUpdate = null"
+      @confirm="save()"
+    />
+
     <!-- Delete confirmation (soft-delete semantics, unified copy) -->
     <ConfirmDialog
       :show="confirmDelete"
@@ -137,6 +146,9 @@ import Modal from "../components/Modal.vue";
 import Select from "../components/ui/Select.vue";
 import StatusBadge from "../components/StatusBadge.vue";
 import { kidApi } from "../api/kid";
+import { subjectApi } from "../api/subject";
+import { defaultSubjects, needsSubjectConfirmation, stageBitForGrade } from "../lib/subject";
+import type { UpdateKidReq } from "../api/types";
 import { GRADE_OPTIONS, gradeLabelOr } from "../lib/grade";
 import { genderLabel, kidStatusLabel, kidStatusVariant } from "../lib/kid";
 import { KID_GENDER, KID_STATUS, type KidDetail } from "../api/types";
@@ -224,8 +236,10 @@ async function load(): Promise<void> {
   }
 }
 
+const pendingUpdate = ref<UpdateKidReq | null>(null);
+
 async function save(): Promise<void> {
-  if (!kid.value) return;
+  if (!kid.value || saving.value) return;
   error.value = "";
   saved.value = false;
   const name = form.name.trim();
@@ -240,12 +254,27 @@ async function save(): Promise<void> {
   saving.value = true;
   try {
     // Full-row PUT must preserve the track, which this form does not edit.
-    await kidApi.update(kid.value, {
+    const req: UpdateKidReq = pendingUpdate.value ?? {
       name,
       track: kid.value.track,
       grade: form.grade,
       gender: form.gender < 0 ? undefined : form.gender,
-    });
+    };
+    if (!pendingUpdate.value && stageBitForGrade(req.grade) !== stageBitForGrade(kid.value.grade)) {
+      const [subjects, previous] = await Promise.all([subjectApi.list(), kidApi.subjects(id)]);
+      if (!subjects.length) throw new Error("未加载到学科，请重试");
+      const next = defaultSubjects(subjects, req.grade, req.track);
+      req.expected_subject_ids = previous.map(s => s.id);
+      req.subject_ids = [...next];
+      const selected = new Set(req.expected_subject_ids);
+      for (const s of subjects) if (s.mandatory === 1) selected.add(s.id);
+      if (needsSubjectConfirmation(selected, defaultSubjects(subjects, kid.value.grade, req.track), next)) {
+        pendingUpdate.value = req;
+        return;
+      }
+    }
+    pendingUpdate.value = null;
+    await kidApi.update(kid.value, req);
     await load();
     await kidStore.fetchList();
     saved.value = true;

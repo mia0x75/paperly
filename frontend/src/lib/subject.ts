@@ -10,6 +10,18 @@
  * but never returns a per-grade verdict, so both sides must agree.
  */
 
+import type { Subject } from "../api/subject";
+
+export function defaultSubjects(subjects: Subject[], grade: number, track: number): Set<number> {
+  return new Set(subjects.filter(s => s.mandatory === 1 ||
+    (subjectVisibleForGrade(s, grade) && subjectVisibleForTrack(s, track, grade))).map(s => s.id));
+}
+
+export function needsSubjectConfirmation(selected: Set<number>, current: Set<number>, next: Set<number>): boolean {
+  const matches = (ids: Set<number>) => selected.size === ids.size && [...selected].every(id => ids.has(id));
+  return !matches(current) && !matches(next);
+}
+
 /** Stage bits (values fixed by the DB; do not renumber). */
 export const SUBJECT_STAGE = {
   PRIMARY: 1,

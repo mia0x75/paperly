@@ -135,7 +135,7 @@ import ConfirmDialog from "../ConfirmDialog.vue";
 import Modal from "../Modal.vue";
 import Select from "../ui/Select.vue";
 import { GRADE_OPTIONS } from "../../lib/grade";
-import { TRACK_MIN_GRADE, stageBitForGrade, subjectVisibleForGrade, subjectVisibleForTrack } from "../../lib/subject";
+import { TRACK_MIN_GRADE, stageBitForGrade, defaultSubjects, needsSubjectConfirmation } from "../../lib/subject";
 import { FIELD_BASE, type SelectOption } from "../../lib/ui";
 import { KID_GENDER, KID_TRACK, KID_TRACK_OPTIONS } from "../../api/types";
 import { subjectApi, type Subject } from "../../api/subject";
@@ -256,9 +256,7 @@ function withMandatory(ids: Iterable<number>): Set<number> {
 }
 
 function defaultsFor(grade: number, track: number): Set<number> {
-  return withMandatory(subjects.value
-    .filter((s) => subjectVisibleForGrade(s, grade) && subjectVisibleForTrack(s, track, grade))
-    .map((s) => s.id));
+  return defaultSubjects(subjects.value, grade, track);
 }
 
 function applyDefaults(grade = form.grade, track = form.track): void {
@@ -268,10 +266,6 @@ function applyDefaults(grade = form.grade, track = form.track): void {
 /** Force-include mandatory subjects (backend rule). */
 function setSelection(ids: number[]): void {
   selected.value = withMandatory(ids);
-}
-
-function matches(selection: Set<number>): boolean {
-  return selected.value.size === selection.size && [...selected.value].every((id) => selection.has(id));
 }
 
 function isMandatory(s: Subject): boolean {
@@ -307,8 +301,7 @@ function requestChange(grade: number, track: number): void {
     return;
   }
   const nextDefaults = defaultsFor(grade, track);
-  const custom = !matches(defaultsFor(form.grade, form.track));
-  if (custom && !matches(nextDefaults)) {
+  if (needsSubjectConfirmation(selected.value, defaultsFor(form.grade, form.track), nextDefaults)) {
     pendingChange.value = { grade, track };
     return;
   }

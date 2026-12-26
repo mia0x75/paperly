@@ -6,7 +6,7 @@
  */
 import { assert, assertEqual, assertIncludes, type TestSuite } from "./assert";
 import { flush, mountPage, type MountResult } from "./mount";
-import { selectText } from "./controls";
+import { selectText, setSelectAt } from "./controls";
 import { testWindow } from "./setup";
 import KidDetailPage from "../src/pages/KidDetailPage.vue";
 import ParentLayout from "../src/layouts/ParentLayout.vue";
@@ -36,7 +36,9 @@ async function mountDetail(overrides?: { get?: unknown; pin?: unknown }): Promis
   return mountPage(KidDetailPage, {
     path: "/kids/7",
     responses: {
+      "GET /api/kids/7/subjects": [{ id: 1 }, { id: 3 }],
       "GET /api/kids/7": overrides?.get ?? STUDENT,
+      "GET /api/subjects": [{ id: 1, mandatory: 1, mask: 7 }, { id: 2, mask: 2 }, { id: 3, mask: 4 }],
       "PUT /api/kids/7": STUDENT,
       "DELETE /api/kids/7": {},
       "POST /api/kids/7/access_code/reset": RESET_CODE,
@@ -127,6 +129,24 @@ const suite: TestSuite = {
       assert(!("kid_no" in body), "不应提交 kid_no");
       assert(!("tags" in body), "不应提交 tags");
       assertIncludes(r.text, "已保存", "保存提示");
+    }],
+
+    ["小升初替换自定义学科需确认，取消不提交", async () => {
+      const r = await mountDetail({ get: { ...STUDENT, grade: 6, track: 0 } });
+      setSelectAt(r.doc, 0, "7");
+      await flush();
+      for (const action of ["取消", "确认替换"]) {
+        clickButton(r.doc, "保存");
+        await flush();
+        assertIncludes(r.text, "替换已选学科", "先确认");
+        assert(!r.calls.some(c => c.method === "PUT"), "未确认不提交");
+        clickButton(r.doc, action);
+        await flush();
+      }
+      const body = jsonBody(r, "PUT", "/api/kids/7");
+      assertEqual(body.grade, 7, "新年级");
+      assertEqual(String(body.expected_subject_ids), "1,3", "原选择");
+      assertEqual(String(body.subject_ids), "1,2", "新学段默认学科");
     }],
 
     ["未选年级时拦截保存", async () => {
