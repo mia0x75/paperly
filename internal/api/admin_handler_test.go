@@ -235,12 +235,14 @@ func TestAdminListBackups(t *testing.T) {
 	require.NotContains(t, data, "warning")
 	require.False(t, data["has_backup"].(bool), "has_backup=false is what means \"never backed up\"")
 
+	// A metric row without any readable snapshot must not claim a backup exists.
 	env.metric.hasAt = true
 	status, resp = doJSON(t, env.echo, http.MethodGet, "/api/admin/backups", "")
 	require.Equal(t, http.StatusOK, status)
 	data = resp["data"].(map[string]any)
-	require.True(t, data["has_backup"].(bool))
-	require.NotEmpty(t, data["last_backup_at"], "a time must be given when a backup exists")
+	require.False(t, data["has_backup"].(bool))
+	require.Empty(t, data["last_backup_at"])
+	require.NotEmpty(t, data["warning"])
 }
 
 func TestAdminListBackupsWithoutMetrics(t *testing.T) {
@@ -294,6 +296,38 @@ func TestAdminListBackupsFallbackUsesNewestCreationOrder(t *testing.T) {
 	require.Equal(t, "paperly_"+newerTS+".db", items[0].(map[string]any)["file_name"])
 	require.Equal(t, true, data["has_backup"])
 	require.Equal(t, newerCreated.Local().Format("2006-01-02 15:04"), data["last_backup_at"])
+}
+
+func TestAdminListBackupsUsesSnapshotsWhenMetricMissing(t *testing.T) {
+	env := newAdminTestEnv(t)
+	status, created := doJSON(t, env.echo, http.MethodPost, "/api/admin/backup", "")
+	require.Equal(t, http.StatusOK, status)
+	env.metric.hasAt = false
+	status, resp := doJSON(t, env.echo, http.MethodGet, "/api/admin/backups", "")
+	require.Equal(t, http.StatusOK, status)
+	data := resp["data"].(map[string]any)
+	require.Equal(t, true, data["has_backup"])
+	at, err := time.Parse(time.RFC3339, created["data"].(map[string]any)["created_at"].(string))
+	require.NoError(t, err)
+	require.Equal(t, at.Local().Format("2006-01-02 15:04"), data["last_backup_at"])
+	require.NotContains(t, data, "warning")
+}
+
+func TestAdminListBackupsTruncatedDBIsNotAvailable(t *testing.T) {
+	env := newAdminTestEnv(t)
+	status, created := doJSON(t, env.echo, http.MethodPost, "/api/admin/backup", "")
+	require.Equal(t, http.StatusOK, status)
+	m := created["data"].(map[string]any)
+	dbPath := filepath.Join(env.dataDir, "backup", m["tier"].(string), m["file_name"].(string))
+	require.NoError(t, os.WriteFile(dbPath, []byte("x"), 0o600))
+
+	status, resp := doJSON(t, env.echo, http.MethodGet, "/api/admin/backups", "")
+	require.Equal(t, http.StatusOK, status)
+	data := resp["data"].(map[string]any)
+	require.Empty(t, data["items"])
+	require.False(t, data["has_backup"].(bool))
+	require.Empty(t, data["last_backup_at"])
+	require.NotEmpty(t, data["warning"])
 }
 
 func TestAdminListBackupsWarnsOnlyWhenPartial(t *testing.T) {

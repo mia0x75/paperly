@@ -55,7 +55,7 @@ func NewBackupListResponse(items []backup.Info, lastAt time.Time, hasBackup bool
 		list = []backup.Info{}
 	}
 	last := ""
-	if hasBackup {
+	if hasBackup && !lastAt.IsZero() {
 		last = lastAt.Local().Format("2006-01-02 15:04")
 	}
 	return BackupListResponse{Items: list, Total: len(list), LastAt: last, HasBackup: hasBackup}

@@ -68,23 +68,26 @@ func (h *AdminHandler) ListBackups(c *echo.Context) error {
 	if listErr != nil && len(items) == 0 {
 		return fail(c, CodeInternal, "failed to read backup list", listErr.Error())
 	}
-	lastAt, has, err := h.backup.LastBackupAt(c.Request().Context())
-	if err != nil {
-		slog.WarnContext(c.Request().Context(), "failed to read latest backup time", "error", err)
-		has = false
-		if len(items) > 0 {
-			// List returns the newest created manifest first; only trust its
-			// creation time when it parses as RFC3339.
-			parsed, parseErr := time.Parse(time.RFC3339, items[0].CreatedAt)
-			if parseErr == nil {
-				lastAt, has = parsed, true
-			}
+	_, metricHas, metricErr := h.backup.LastBackupAt(c.Request().Context())
+	if metricErr != nil {
+		slog.WarnContext(c.Request().Context(), "failed to read latest backup time", "error", metricErr)
+	}
+	// Availability and time come from readable snapshots, never from a stale metric.
+	hasBackup := len(items) > 0
+	var lastAt time.Time
+	if hasBackup {
+		// List returns the newest created manifest first; manifests validate created_at.
+		parsed, parseErr := time.Parse(time.RFC3339, items[0].CreatedAt)
+		if parseErr == nil {
+			lastAt = parsed
 		}
 	}
-	result := dto.NewBackupListResponse(items, lastAt, has)
+	result := dto.NewBackupListResponse(items, lastAt, hasBackup)
 	if listErr != nil {
 		c.Logger().WarnContext(c.Request().Context(), "incomplete backup list", "error", listErr)
 		result.Warning = "部分备份无法读取，列表可能不完整。请检查备份目录和读取权限。"
+	} else if !hasBackup && metricErr == nil && metricHas {
+		result.Warning = "未找到可读取的备份快照，但记录显示曾完成备份。请检查备份文件是否损坏或被移动。"
 	}
 	return ok(c, result)
 }
