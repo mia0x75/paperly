@@ -25,16 +25,6 @@ const examColumnsWithPageCount = examColumns + `,
 // dateLayout is the storage format for exams.exam_date.
 const dateLayout = "2006-01-02"
 
-// startOfDay returns UTC midnight of t; used to normalize date-range filters.
-func startOfDay(t time.Time) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
-}
-
-// endOfDay is the closed-interval upper bound, paired with startOfDay.
-func endOfDay(t time.Time) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, time.UTC)
-}
-
 // dateOnly stores a *time.Time into a DATE column as "YYYY-MM-DD".
 //
 // The driver can't bind time.Time directly: modernc/sqlite writes Go's String() format
@@ -205,11 +195,11 @@ func (r *ExamRepoSQLite) List(ctx context.Context, f domain.ListExamFilter) ([]*
 	// to "YYYY-MM-DD", matching the DDL DATE and the codec.
 	if dateFrom != nil {
 		where += ` AND exam_date >= ?`
-		args = append(args, startOfDay(*dateFrom).Format(dateLayout))
+		args = append(args, dateFrom.Format(dateLayout))
 	}
 	if dateTo != nil {
 		where += ` AND exam_date <= ?`
-		args = append(args, endOfDay(*dateTo).Format(dateLayout))
+		args = append(args, dateTo.Format(dateLayout))
 	}
 	if f.Cursor > 0 {
 		where += ` AND id < ?`

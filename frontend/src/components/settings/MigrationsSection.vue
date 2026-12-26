@@ -58,7 +58,6 @@ import { onMounted, ref } from "vue";
 import Button from "../ui/Button.vue";
 import { useRefresh } from "../../lib/loading";
 import ErrorState from "../ErrorState.vue";
-import StatusBadge from "../StatusBadge.vue";
 import { settingsApi } from "../../api/settings";
 import { TASK_STATUS_TEXT } from "../../api/types";
 import type { SchemaMigration, TaskCursor } from "../../api/types";

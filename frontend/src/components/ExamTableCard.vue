@@ -77,8 +77,7 @@
       </div>
 
       <!-- Home page shows a fixed TOP_N summary; full search lives at /exams.
-           No total under cursor pagination — has_more expresses "more", and it stays
-           persistent as the only entry to the full list. -->
+           Keep the link visible even when all rows fit. -->
       <div v-if="rows.length > 0" class="flex items-center justify-end">
         <Button variant="outline" size="sm" icon="arrow_forward" @click="goToList">更多</Button>
       </div>
@@ -133,7 +132,6 @@ const kidStore = useKidStore();
 
 const rows = ref<Row[]>([]);
 const subjects = ref<Subject[]>([]);
-const hasMore = ref(false);
 const error = ref("");
 const loading = ref(false);
 
@@ -178,12 +176,10 @@ async function load(): Promise<void> {
     });
     if (!current()) return;
     rows.value = res.items ?? [];
-    hasMore.value = res.has_more;
   } catch (e) {
     if (!current()) return;
     error.value = e instanceof Error ? e.message : String(e);
     rows.value = [];
-    hasMore.value = false;
   } finally {
     if (current()) loading.value = false;
   }

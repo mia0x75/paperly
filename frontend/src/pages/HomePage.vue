@@ -82,7 +82,6 @@ import LegendChip from "../components/LegendChip.vue";
 import EmptyState from "../components/EmptyState.vue";
 import ErrorState from "../components/ErrorState.vue";
 import Icon from "../components/Icon.vue";
-import StatusBadge from "../components/StatusBadge.vue";
 import Table, { type TableColumn } from "../components/Table.vue";
 import { dashboardApi } from "../api/dashboard";
 import { useLatestRequest } from "../lib/useLatestRequest";
