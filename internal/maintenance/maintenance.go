@@ -199,7 +199,11 @@ func (s *Service) enqueueGradeAdvance(ctx context.Context) error {
 	enqueued := 0
 	var failures error
 	for _, k := range kids {
-		if k.GradeYear <= 0 || k.GradeYear >= year {
+		if k.GradeYear > year {
+			s.log.Warn("future grade year requires parent confirmation", "kid_id", k.ID, "grade_year", k.GradeYear, "school_year", year)
+			continue
+		}
+		if k.GradeYear <= 0 || k.GradeYear == year {
 			continue
 		}
 		detail := fmt.Sprintf(`{"kid_id":%d,"enrolled_year":%d,"enrolled_grade":%d,"target_grade":%d}`,

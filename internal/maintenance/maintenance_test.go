@@ -1,6 +1,7 @@
 package maintenance
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -229,6 +230,17 @@ func TestServiceRunSep1EnqueuesGradeAdvance(t *testing.T) {
 	}
 	require.Equal(t, domain.TaskKindBackup, tasks.inserted[2].Kind, "末尾补一条 backup")
 	require.Contains(t, repo.incs, metrics.MetricMaintenanceSuccess)
+}
+
+func TestFutureGradeYearRequiresConfirmation(t *testing.T) {
+	svc, _, tasks, kids := newService(t, time.Date(2026, 9, 2, 9, 0, 0, 0, time.UTC))
+	var logs bytes.Buffer
+	svc.log = slog.New(slog.NewTextHandler(&logs, nil))
+	kids.kids = []*domain.Kid{{ID: 7, Grade: 9, GradeYear: 2029, Status: domain.KidStatusActive}}
+	require.NoError(t, svc.Run(t.Context()))
+	require.Len(t, tasks.inserted, 1)
+	require.Equal(t, domain.TaskKindBackup, tasks.inserted[0].Kind)
+	require.Contains(t, logs.String(), "kid_id=7 grade_year=2029 school_year=2026")
 }
 
 func TestServiceRunAfterMissedSeptember(t *testing.T) {
