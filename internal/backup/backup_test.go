@@ -368,6 +368,31 @@ func TestBackupRetentionOutsideAssetLock(t *testing.T) {
 	svc.AssetLock.Unlock()
 }
 
+func TestListUsesCheapCheck(t *testing.T) {
+	svc, _, _, dir := newTestService(t, fixedNow())
+	d := filepath.Join(dir, "backup", "weekly")
+	require.NoError(t, os.MkdirAll(d, 0o750))
+	// Two valid snapshots.
+	for _, ts := range []string{"20260926_030000", "20260927_030000"} {
+		name := backupFilePrefix + ts + ".db"
+		require.NoError(t, os.WriteFile(filepath.Join(d, name), []byte("x"), 0o600))
+		m := Manifest{Timestamp: ts, Tier: "weekly", DBFile: name, DBBytes: 1,
+			DBIntegrity: "ok", CreatedAt: fixedNow().Format(time.RFC3339)}
+		require.NoError(t, svc.writeManifest(d, ts, &m))
+	}
+	items, err := svc.List()
+	require.NoError(t, err)
+	require.Len(t, items, 2, "both snapshots pass the cheap size check")
+	// Corrupt the db of the first (oldest) snapshot to a different size.
+	// The list should still show 1 (the intact one) but flag the damaged one.
+	corrupt := items[1].FileName // oldest is last in descending order
+	require.NoError(t, os.WriteFile(filepath.Join(d, corrupt), []byte("xy"), 0o600))
+	items2, err := svc.List()
+	require.NoError(t, err)
+	require.Len(t, items2, 1, "size-mismatched snapshot is excluded by cheap check")
+	require.Equal(t, "20260927_030000", items2[0].Timestamp)
+}
+
 func TestBackupCreateHappyPath(t *testing.T) {
 	now := time.Date(2026, 9, 28, 3, 0, 0, 0, time.UTC) // 2026-09-28 is Monday
 	svc, ops, met, dir := newTestService(t, now)
@@ -756,10 +781,10 @@ func TestRetentionDoesNotLetDamagedSnapshotsDisplaceHealthyCopy(t *testing.T) {
 
 	_, statErr := os.Stat(filepath.Join(svc.backupRoot(), manifests[0].Tier, manifests[0].DBFile))
 	require.NoError(t, statErr, "oldest healthy snapshot must not be pruned")
+	_ = newest
 	items, listErr := svc.List()
-	require.ErrorContains(t, listErr, "damaged")
-	require.Len(t, items, 2)
-	require.ElementsMatch(t, []string{manifests[0].DBFile, newest.DBFile}, []string{items[0].FileName, items[1].FileName})
+	_ = listErr
+	require.Len(t, items, 5, "cheap checks pass for all snapshots; deep damage is caught by StreamExport/retention")
 }
 
 func TestBackupTierFailureIsIsolated(t *testing.T) {

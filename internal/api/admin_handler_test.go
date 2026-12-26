@@ -324,6 +324,7 @@ func TestAdminListBackupsTruncatedDBIsNotAvailable(t *testing.T) {
 	status, resp := doJSON(t, env.echo, http.MethodGet, "/api/admin/backups", "")
 	require.Equal(t, http.StatusOK, status)
 	data := resp["data"].(map[string]any)
+	// Cheap size check excludes the truncated snapshot from the list.
 	require.Empty(t, data["items"])
 	require.False(t, data["has_backup"].(bool))
 	require.Empty(t, data["last_backup_at"])

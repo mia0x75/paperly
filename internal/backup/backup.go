@@ -569,16 +569,18 @@ func (s *Service) listVerifiedSnapshots(ctx context.Context, dir string) ([]Mani
 }
 
 // List returns the readable snapshots across all tiers and any errors from incomplete tiers.
+// It uses a cheap size/existence check, not a full SHA verification: the latter
+// walks every page image and is reserved for downloads and retention pruning.
 func (s *Service) List() ([]Info, error) {
 	var snapshots []Manifest
 	var failures error
 	for _, t := range tierOrder {
 		dir := filepath.Join(s.backupRoot(), string(t))
-		verified, err := s.listVerifiedSnapshots(context.Background(), dir)
+		files, err := listBackupFiles(dir)
 		if err != nil {
 			failures = errors.Join(failures, err)
 		}
-		snapshots = append(snapshots, verified...)
+		snapshots = append(snapshots, files...)
 	}
 	// Descending unified across tiers by creation order, not just wall-clock
 	// timestamps, so a clock rollback does not push the newest backup down.
