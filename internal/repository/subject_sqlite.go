@@ -160,11 +160,22 @@ func (r *SubjectRepoSQLite) Insert(ctx context.Context, s *domain.Subject) (int6
 func (r *SubjectRepoSQLite) Update(ctx context.Context, id int64, name *string, mask *int) (int64, error) {
 	res, err := r.writeExt().ExecContext(ctx,
 		`UPDATE subjects SET name = COALESCE(?, name), mask = COALESCE(?, mask),
-		 updated_at = datetime('now') WHERE id = ?`, name, mask, id)
+		 updated_at = datetime('now') WHERE id = ?
+		 AND NOT EXISTS (SELECT 1 FROM subjects WHERE name = ? AND id <> ?)`, name, mask, id, name, id)
 	if err != nil {
 		return 0, fmt.Errorf("update subject: %w", err)
 	}
-	return res.RowsAffected()
+	n, err := res.RowsAffected()
+	if err != nil || n != 0 || name == nil {
+		return n, err
+	}
+	// A guarded rename can miss either because the subject vanished or the name is taken.
+	if _, err := r.GetByID(ctx, id); errors.Is(err, domain.ErrNotFound) {
+		return 0, nil
+	} else if err != nil {
+		return 0, err
+	}
+	return 0, fmt.Errorf("%w: subject %q already exists", domain.ErrInvalidInput, *name)
 }
 
 func (r *SubjectRepoSQLite) CountExams(ctx context.Context, id int64) (int64, error) {

@@ -286,6 +286,25 @@ func TestSubjectRepoInsertConflict(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrInvalidInput)
 }
 
+func TestSubjectRepoUpdateConflict(t *testing.T) {
+	ctx := t.Context()
+	repo := NewSubjectRepoSQLite(openTestDB(t))
+	newTestSubject(t, repo, "math", "Math", domain.SubjectSourceUser)
+	id := newTestSubject(t, repo, "science", "Science", domain.SubjectSourceUser)
+	_, err := repo.Update(ctx, id, new("Math"), new(0))
+	require.ErrorIs(t, err, domain.ErrInvalidInput)
+	got, err := repo.GetByID(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, "Science", got.Name)
+	require.Equal(t, domain.MaskAll, got.GradeMask)
+	n, err := repo.Update(ctx, id, new("Science"), new(0))
+	require.NoError(t, err)
+	require.EqualValues(t, 1, n)
+	n, err = repo.Update(ctx, 999, new("Math"), nil)
+	require.NoError(t, err)
+	require.Zero(t, n)
+}
+
 func TestSubjectRepoWriteOperations(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
