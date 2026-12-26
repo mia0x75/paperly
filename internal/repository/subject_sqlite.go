@@ -199,7 +199,10 @@ func (r *SubjectRepoSQLite) CountKnowledgePoints(ctx context.Context, id int64) 
 }
 
 func (r *SubjectRepoSQLite) Delete(ctx context.Context, id int64) (int64, error) {
-	res, err := r.writeExt().ExecContext(ctx, `DELETE FROM subjects WHERE id = ?`, id)
+	// References can appear after the service's count queries.
+	res, err := r.writeExt().ExecContext(ctx, `DELETE FROM subjects WHERE id = ? AND source = ?
+		AND NOT EXISTS (SELECT 1 FROM exams WHERE subject_id = subjects.id)
+		AND NOT EXISTS (SELECT 1 FROM knowledge_points WHERE subject_id = subjects.id)`, id, domain.SubjectSourceUser)
 	if err != nil {
 		return 0, fmt.Errorf("delete subject: %w", err)
 	}

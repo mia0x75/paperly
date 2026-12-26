@@ -234,8 +234,24 @@ func TestKnowledgePointRepoListIsSubjectScoped(t *testing.T) {
 	require.Equal(t, "圆的面积", rows[0].Name)
 }
 
-// TestKnowledgePointRepoDeleteCascadesWithSubject: deleting a subject removes its knowledge points
-// (DB does ON DELETE CASCADE; the repo should not turn them into orphan rows).
+func TestSubjectRepoDeleteProtectsLateExam(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t)
+	subjects := NewSubjectRepoSQLite(db)
+	id := newTestSubject(t, subjects, "math", "数学", domain.SubjectSourceUser)
+	exams := NewExamRepoSQLite(db)
+	exam := newTestExam()
+	exam.SubjectID = &id
+	examID, err := exams.Insert(ctx, exam)
+	require.NoError(t, err)
+	n, err := subjects.Delete(ctx, id)
+	require.NoError(t, err)
+	require.Zero(t, n)
+	got, err := exams.GetByID(ctx, examID)
+	require.NoError(t, err)
+	require.Equal(t, &id, got.SubjectID)
+}
+
 func TestKnowledgePointRepoDeleteCascadesWithSubject(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
@@ -246,7 +262,14 @@ func TestKnowledgePointRepoDeleteCascadesWithSubject(t *testing.T) {
 	id, err := repo.Insert(ctx, &domain.KnowledgePoint{SubjectID: subjectID, Name: "圆的面积"})
 	require.NoError(t, err)
 
-	_, err = subjRepo.Delete(ctx, subjectID)
+	n, err := subjRepo.Delete(ctx, subjectID)
+	require.NoError(t, err)
+	require.Zero(t, n)
+	_, err = repo.GetByID(ctx, id)
+	require.NoError(t, err)
+
+	// Bypass the repository guard to verify the underlying cascade.
+	_, err = db.Write().ExecContext(ctx, `DELETE FROM subjects WHERE id = ?`, subjectID)
 	require.NoError(t, err)
 
 	_, err = repo.GetByID(ctx, id)

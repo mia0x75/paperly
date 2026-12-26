@@ -231,7 +231,8 @@ func (s *SubjectService) Delete(ctx context.Context, id int64) error {
 		return fmt.Errorf("%w: subject %q is still used by %d knowledge point(s); delete or re-assign them first", domain.ErrInvalidState, sub.Name, kps)
 	}
 
-	if _, err := s.repo.Delete(ctx, id); err != nil {
+	n, err := s.repo.Delete(ctx, id)
+	if err != nil {
 		// kid_subjects.subject_id is ON DELETE RESTRICT: deleting a subject a kid
 		// still whitelists raises a raw FK error. Surface it as invalid input
 		// ("used by a kid") rather than a 500 — the parent can fix it by removing the
@@ -240,6 +241,12 @@ func (s *SubjectService) Delete(ctx context.Context, id int64) error {
 			return fmt.Errorf("%w: subject is in use by a student and cannot be deleted", domain.ErrInvalidInput)
 		}
 		return fmt.Errorf("delete subject: %w", err)
+	}
+	if n == 0 {
+		if _, err := s.repo.GetByID(ctx, id); err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: subject %q is now in use", domain.ErrInvalidState, sub.Name)
 	}
 	return nil
 }

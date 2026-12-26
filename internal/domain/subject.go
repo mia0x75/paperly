@@ -117,10 +117,7 @@ type SubjectRepository interface {
 	// blocks deletion while any do: subject_id is ON DELETE CASCADE, so deleting would silently
 	// destroy them.
 	CountKnowledgePoints(ctx context.Context, id int64) (int64, error)
-	// Delete removes a subject, returning the affected count.
-	//
-	// Deleting a system-built subject (source=1) is intercepted by the service: hiding the button
-	// is not enough — a direct API call would delete it and leave exams' subject_id dangling.
+	// Delete removes a user subject only if no exams or knowledge points reference it at write time.
 	Delete(ctx context.Context, id int64) (int64, error)
 	// WithTx returns a new instance bound to tx.
 	WithTx(tx Tx) SubjectRepository
