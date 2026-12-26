@@ -16,6 +16,7 @@ package health
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -267,15 +268,25 @@ func (s *Service) checkConcurrency(ctx context.Context) Check {
 // checkMaintenanceCursor check 10: daily maintenance cursor.
 func (s *Service) checkMaintenanceCursor(ctx context.Context) Check {
 	const key, title = "maintenance_cursor", "每日维护游标"
-	c, err := s.cursorRepo.Get(ctx, "daily_mastery")
-	if err != nil {
+	c, err := s.cursorRepo.Get(ctx, domain.CursorTaskDailyMaintenance)
+	if errors.Is(err, domain.ErrNotFound) {
 		return warn(key, title, "未运行", "尚无维护记录，维护将在首日调度时创建游标")
 	}
-	value := fmt.Sprintf("id=%d / %d", c.LastID, c.LastStatus)
-	if c.LastStatus == domain.CursorStatusRunning {
-		return warn(key, title, value, "上次维护未跑完（可续跑），建议检查是否频繁超时")
+	if err != nil {
+		return fail(key, title, "读取失败", "无法读取维护游标："+err.Error())
 	}
-	return ok(key, title, value, "游标正常")
+	switch c.LastStatus {
+	case domain.CursorStatusPending:
+		return warn(key, title, "未运行", "等待调度")
+	case domain.CursorStatusRunning:
+		return warn(key, title, fmt.Sprintf("未完成（id=%d）", c.LastID), "维护仍在运行或已中断，请检查维护日志")
+	case domain.CursorStatusFailed:
+		return fail(key, title, "失败", "上次维护失败，下次调度时将重试")
+	case domain.CursorStatusCompleted:
+		return ok(key, title, "已完成", "上次维护成功")
+	default:
+		return fail(key, title, "未知状态", fmt.Sprintf("维护游标状态异常：%d", c.LastStatus))
+	}
 }
 
 // HumanBytes converts a byte count to a human-readable string.

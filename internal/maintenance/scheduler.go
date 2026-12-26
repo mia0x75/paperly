@@ -9,12 +9,6 @@ import (
 	"paperly/internal/domain"
 )
 
-// CursorTaskDailyMaintenance is the cursor task name of daily maintenance in the
-// cursors table.
-//
-// Successful passes use the daily interval; failures retry at the next check.
-const CursorTaskDailyMaintenance = "daily_maintenance"
-
 // dailyMaintenanceInterval is the scheduling recheck interval.
 // Neither school-year checks nor metric cleanup
 // needs minute-level punctuality; a 1h recheck is enough for the Box scenario and
@@ -101,7 +95,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 func (s *Scheduler) runIfDue(ctx context.Context) {
 	due, err := s.due(ctx)
 	if err != nil {
-		s.log.Error("failed to read maintenance cursor", "cursor", CursorTaskDailyMaintenance, "err", err)
+		s.log.Error("failed to read maintenance cursor", "cursor", domain.CursorTaskDailyMaintenance, "err", err)
 		return
 	}
 	if !due {
@@ -120,7 +114,7 @@ func (s *Scheduler) runIfDue(ctx context.Context) {
 
 // A failed pass must not consume the day's opportunity to enqueue grade changes.
 func (s *Scheduler) due(ctx context.Context) (bool, error) {
-	cur, err := s.cursors.Get(ctx, CursorTaskDailyMaintenance)
+	cur, err := s.cursors.Get(ctx, domain.CursorTaskDailyMaintenance)
 	if errors.Is(err, domain.ErrNotFound) {
 		return true, nil
 	}
@@ -137,7 +131,7 @@ func (s *Scheduler) due(ctx context.Context) (bool, error) {
 func (s *Scheduler) markDone(ctx context.Context, status int) error {
 	now := s.clock()
 	return s.cursors.Upsert(ctx, &domain.MaintenanceCursor{
-		TaskName:   CursorTaskDailyMaintenance,
+		TaskName:   domain.CursorTaskDailyMaintenance,
 		LastRunAt:  &now,
 		LastStatus: status,
 	})

@@ -117,7 +117,7 @@ func newHealthy(t *testing.T) (*Service, *fakeOpsRepo, *fakeMetricRepo, *fakeCur
 	met.found[domain.MetricBackupLastAt] = true
 	met.latest[domain.MetricBackupLastAt] = testNow.Add(-2 * time.Hour)
 	cur := &fakeCursorRepo{c: &domain.MaintenanceCursor{
-		TaskName: "daily_mastery", LastID: 1250,
+		TaskName: domain.CursorTaskDailyMaintenance, LastID: 1250,
 		LastStatus: domain.CursorStatusCompleted, LastRunAt: &testNow,
 	}}
 	dir := t.TempDir()
@@ -220,6 +220,19 @@ func TestHealthConcurrency(t *testing.T) {
 	require.Contains(t, c.Value, "3")
 	require.Contains(t, c.Value, "2500ms")
 	require.Contains(t, c.Detail, "瓶颈")
+}
+
+func TestHealthMaintenanceCursorErrors(t *testing.T) {
+	svc, _, _, cur, _ := newHealthy(t)
+	cur.c.LastStatus = domain.CursorStatusFailed
+	require.Equal(t, StatusError, svc.Check(t.Context()).Status)
+	cur.c.LastStatus = domain.CursorStatusPending
+	require.Equal(t, "未运行", svc.checkMaintenanceCursor(t.Context()).Value)
+	cur.err = errors.New("table locked")
+	c := svc.checkMaintenanceCursor(t.Context())
+	require.Equal(t, StatusError, c.Status)
+	require.Equal(t, "读取失败", c.Value)
+	require.Contains(t, c.Detail, "table locked")
 }
 
 func TestHealthMaintenanceCursorRunning(t *testing.T) {

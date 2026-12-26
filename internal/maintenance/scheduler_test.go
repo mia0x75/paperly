@@ -3,12 +3,15 @@ package maintenance
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"paperly/internal/domain"
+	"paperly/internal/health"
+	"paperly/internal/repository"
 )
 
 var errRunFailed = errors.New("maintenance failed")
@@ -57,6 +60,34 @@ func newScheduler(runner *countingRunner, cursors *fakeCursorRepo, now *time.Tim
 	return s
 }
 
+func TestSchedulerHealthCursor(t *testing.T) {
+	ctx, dir := t.Context(), t.TempDir()
+	db, err := repository.Open(ctx, filepath.Join(dir, "paperly.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	cursors := repository.NewMaintenanceCursorRepoSQLite(db)
+	svc := health.NewService(repository.NewOpsRepoSQLite(db), repository.NewSystemMetricRepoSQLite(db), cursors, dir)
+	runner := &countingRunner{err: errRunFailed}
+	s := NewScheduler(runner, cursors, discardSlog())
+	check := func(status health.CheckStatus, value string) {
+		t.Helper()
+		for _, c := range svc.Check(ctx).Checks {
+			if c.Key == "maintenance_cursor" {
+				require.Equal(t, status, c.Status, "%+v", c)
+				require.Equal(t, value, c.Value)
+				return
+			}
+		}
+		t.Fatal("缺少每日维护游标")
+	}
+	check(health.StatusWarn, "未运行")
+	s.runIfDue(ctx)
+	check(health.StatusError, "失败")
+	runner.err = nil
+	s.runIfDue(ctx)
+	check(health.StatusOK, "已完成")
+}
+
 func TestSchedulerRunsWhenCursorMissing(t *testing.T) {
 	now := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
 	runner := &countingRunner{}
@@ -66,7 +97,7 @@ func TestSchedulerRunsWhenCursorMissing(t *testing.T) {
 	s.runIfDue(context.Background())
 	require.Equal(t, 1, runner.runs, "首次（无游标）应立即执行")
 	require.Len(t, cursors.upserted, 1)
-	require.Equal(t, CursorTaskDailyMaintenance, cursors.upserted[0].TaskName)
+	require.Equal(t, domain.CursorTaskDailyMaintenance, cursors.upserted[0].TaskName)
 	require.Equal(t, domain.CursorStatusCompleted, cursors.upserted[0].LastStatus)
 	require.NotNil(t, cursors.upserted[0].LastRunAt)
 	require.Equal(t, now, *cursors.upserted[0].LastRunAt)
@@ -77,7 +108,7 @@ func TestSchedulerSkipsWhenRecent(t *testing.T) {
 	oneHourAgo := now.Add(-time.Hour)
 	runner := &countingRunner{}
 	cursors := &fakeCursorRepo{cur: &domain.MaintenanceCursor{
-		TaskName: CursorTaskDailyMaintenance, LastRunAt: &oneHourAgo,
+		TaskName: domain.CursorTaskDailyMaintenance, LastRunAt: &oneHourAgo,
 		LastStatus: domain.CursorStatusCompleted,
 	}}
 	s := newScheduler(runner, cursors, &now)
@@ -92,7 +123,7 @@ func TestSchedulerRunsWhenOverdue(t *testing.T) {
 	overdue := now.Add(-25 * time.Hour)
 	runner := &countingRunner{}
 	cursors := &fakeCursorRepo{cur: &domain.MaintenanceCursor{
-		TaskName: CursorTaskDailyMaintenance, LastRunAt: &overdue,
+		TaskName: domain.CursorTaskDailyMaintenance, LastRunAt: &overdue,
 		LastStatus: domain.CursorStatusCompleted,
 	}}
 	s := newScheduler(runner, cursors, &now)

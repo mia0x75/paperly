@@ -16,6 +16,9 @@ const (
 	CursorStatusFailed    = 3
 )
 
+// CursorTaskDailyMaintenance identifies the scheduler's daily maintenance cursor.
+const CursorTaskDailyMaintenance = "daily_maintenance"
+
 // CursorTaskOnboardingDone is the cursor task marking first-start onboarding completion.
 //
 // One-time marker: last_status=Completed means onboarding finished. Combined with the

@@ -314,7 +314,7 @@ func (d *DB) backupBeforeGradeYear(ctx context.Context) error {
 
 func initGradeYears(ctx context.Context, tx *sqlx.Tx, now time.Time) error {
 	var last sql.NullTime
-	err := tx.GetContext(ctx, &last, `SELECT last_run_at FROM cursors WHERE task_name='daily_maintenance' AND last_status=?`, domain.CursorStatusCompleted)
+	err := tx.GetContext(ctx, &last, `SELECT last_run_at FROM cursors WHERE task_name=? AND last_status=?`, domain.CursorTaskDailyMaintenance, domain.CursorStatusCompleted)
 	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
