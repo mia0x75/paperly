@@ -321,6 +321,25 @@ func TestBackupLocksAssets(t *testing.T) {
 	svc.AssetLock.Unlock()
 }
 
+func TestCancelDuringRetentionStopsBeforePruning(t *testing.T) {
+	svc, ops, _, _ := newTestService(t, fixedNow())
+	dir := filepath.Join(svc.backupRoot(), "weekly")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	for i := 1; i <= WeeklyKeep+1; i++ {
+		seedSnapshot(t, dir, fixedNow().Add(-time.Duration(i)*time.Second).Format(backupTimestampLayout))
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	checks := 0
+	ops.onVerify = func(string) { checks++; cancel() }
+	_, _, err := svc.Create(ctx)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Equal(t, 1, checks)
+	items, err := svc.List()
+	require.NoError(t, err)
+	require.Len(t, items, WeeklyKeep+1)
+}
+
 func TestBackupCreationSerializedDuringRetention(t *testing.T) {
 	svc, ops, _, _ := newTestService(t, fixedNow())
 	first, _, err := svc.Create(t.Context())
@@ -586,13 +605,13 @@ func TestRetentionRetriesAssetRemoval(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(assets, "probe"), nil, 0o600); err == nil {
 		t.Skip("filesystem permits writes to read-only directories")
 	}
-	n, err := svc.applyRetention(nil)
+	n, err := svc.applyRetention(t.Context(), nil)
 	require.ErrorIs(t, err, os.ErrPermission)
 	require.Zero(t, n)
 	require.NoFileExists(t, stem+".db")
 	require.FileExists(t, stem+".pruning")
 	require.NoError(t, os.Chmod(assets, 0o750))
-	n, err = svc.applyRetention(nil)
+	n, err = svc.applyRetention(t.Context(), nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
 	require.NoDirExists(t, assets)
@@ -623,7 +642,7 @@ func TestRetentionResumesInterruptedPrune(t *testing.T) {
 	require.NoError(t, os.RemoveAll(stem+".db"))
 	// Simulate restarting after the DB was removed but assets remain.
 	svc = NewService(&fakeOpsRepo{}, metrics, root)
-	n, err = svc.applyRetention(nil)
+	n, err = svc.applyRetention(t.Context(), nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
 	require.NoDirExists(t, assets)
@@ -640,13 +659,13 @@ func TestRetentionIgnoresUntrustedMarkers(t *testing.T) {
 	blob, err := os.ReadFile(stem + ".manifest.json")
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(stem+".pruning", blob, 0o600))
-	_, err = svc.applyRetention(nil)
+	_, err = svc.applyRetention(t.Context(), nil)
 	require.Error(t, err)
 	require.FileExists(t, stem+".db")
 	require.FileExists(t, stem+".manifest.json")
 	require.NoError(t, os.Remove(stem+".manifest.json"))
 	require.NoError(t, os.WriteFile(stem+".db", []byte("different"), 0o600))
-	_, err = svc.applyRetention(nil)
+	_, err = svc.applyRetention(t.Context(), nil)
 	require.Error(t, err)
 	require.FileExists(t, stem+".db")
 }
@@ -828,7 +847,7 @@ func TestBackupTierFailureIsIsolated(t *testing.T) {
 		require.NotErrorIs(t, err, ErrBackupNotFound)
 	})
 	t.Run("retention", func(t *testing.T) {
-		n, err := svc.applyRetention(nil)
+		n, err := svc.applyRetention(t.Context(), nil)
 		require.ErrorContains(t, err, "daily")
 		require.Equal(t, 1, n)
 		require.NoFileExists(t, filepath.Join(weekly, "paperly_20260928_030000.db"))

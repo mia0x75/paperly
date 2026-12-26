@@ -166,7 +166,10 @@ func (s *Service) create(ctx context.Context, taskID int64) (*Manifest, int, err
 	// through two retention passes would block uploads for the whole archive
 	// walk. The .pruning marker keeps a concurrent second run out.
 	m := &Manifest{Timestamp: ts, Tier: string(t), DBFile: dbName, CreatedAt: now.UTC().Format(time.RFC3339)}
-	reclaimed, err := s.applyRetention(m)
+	reclaimed, err := s.applyRetention(ctx, m)
+	if ctx.Err() != nil {
+		return nil, reclaimed, ctx.Err()
+	}
 	if err != nil {
 		slog.ErrorContext(ctx, "backup retention failed before vacuum", "error", err)
 	}
@@ -251,8 +254,10 @@ func (s *Service) create(ctx context.Context, taskID int64) (*Manifest, int, err
 	// entire retention scan.
 	s.AssetLock.Unlock()
 
-	pruned, err := s.applyRetention(m)
-	if err != nil {
+	pruned, err := s.applyRetention(ctx, m)
+	// Publication is final. Record success even if the caller stopped retention.
+	ctx = context.WithoutCancel(ctx)
+	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		// A retention failure does not affect the integrity of this backup: the
 		// files are already complete, only the old ones were not pruned. Log the
 		// fail so the health page can surface it, but do not mark an already
@@ -366,11 +371,14 @@ func (m Manifest) retentionOrder() int64 {
 // returning the number of backups pruned.
 //
 // During preflight, order the next snapshot after the last published one.
-func (s *Service) applyRetention(next *Manifest) (int, error) {
+func (s *Service) applyRetention(ctx context.Context, next *Manifest) (int, error) {
 	pruned := 0
 	var failures error
 	var newestOrder int64
 	for _, t := range tierOrder {
+		if err := ctx.Err(); err != nil {
+			return pruned, err
+		}
 		dir := filepath.Join(s.backupRoot(), string(t))
 		entries, err := os.ReadDir(dir)
 		if os.IsNotExist(err) {
@@ -390,6 +398,9 @@ func (s *Service) applyRetention(next *Manifest) (int, error) {
 			if err != nil {
 				failures = errors.Join(failures, err)
 				continue
+			}
+			if err := ctx.Err(); err != nil {
+				return pruned, err
 			}
 			count, err := s.prune(dir, m, true)
 			pruned += count
@@ -413,7 +424,10 @@ func (s *Service) applyRetention(next *Manifest) (int, error) {
 		// snapshot displace a healthy one, even after preflight succeeded.
 		usable := snapshots[:0]
 		for _, m := range snapshots {
-			if err := s.verifyExportAssets(context.Background(), dir, m); err != nil {
+			if err := ctx.Err(); err != nil {
+				return pruned, err
+			}
+			if err := s.verifyExportAssets(ctx, dir, m); err != nil {
 				failures = errors.Join(failures, fmt.Errorf("backup %s is damaged: %w", m.DBFile, err))
 				continue
 			}
@@ -424,6 +438,9 @@ func (s *Service) applyRetention(next *Manifest) (int, error) {
 			continue
 		}
 		for _, m := range snapshots[keep:] {
+			if err := ctx.Err(); err != nil {
+				return pruned, err
+			}
 			// Protect the published snapshot even if preflight failed to read this tier.
 			if next != nil && m.Tier == next.Tier && m.DBFile == next.DBFile {
 				m = snapshots[keep-1]
