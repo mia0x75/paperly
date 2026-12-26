@@ -4,7 +4,7 @@
  * Covers fetch boundaries and interaction semantics:
  *   - mounting only fetches the unread count, not the whole notification list
  *     (the bell is on every page);
- *   - the list is only fetched on first expand, and asks for at most BELL_LIMIT (6);
+ *   - each expand refreshes at most BELL_LIMIT (6) notifications;
  *   - clicking a notification = mark read only: the row stays in place and its dot
  *     turns gray (no jump, no removal);
  *   - more than six notifications -> "全部通知" jumps to the full list page;
@@ -133,6 +133,45 @@ const suite: TestSuite = {
       assert(r.requests.some((u) => u.includes("/api/messages?")), "展开应拉列表");
       assertIncludes(r.text, "备份完成", "通知标题");
       assertIncludes(r.text, "备份", "类型中文映射");
+    }],
+
+    ["重新展开同步新通知和角标，快速重开不并发拉取", async () => {
+      const data = responses({
+        "/api/messages/unread-count": { unread_count: 0 },
+        "/api/messages": { items: [], has_more: false },
+      });
+      const r = await mountPage(MessageBell, { router: false, responses: data });
+      await openBell(r);
+      assertIncludes(r.text, "暂无通知", "首次为空");
+      await openBell(r); // close
+      data["/api/messages/unread-count"] = { unread_count: 1 };
+      data["/api/messages"] = { items: messages().items.slice(0, 1), has_more: false };
+      await openBell(r);
+      assertIncludes(r.text, "备份完成", "重开后显示新通知");
+      assert(r.doc.body.querySelector('button[title="1 条未读通知"]') !== null, "角标同步");
+      await openBell(r); // close
+      const before = r.requests.length;
+      const original = globalThis.fetch;
+      const gate = Promise.withResolvers<void>();
+      globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+        const response = original(...args);
+        await gate.promise;
+        return response;
+      }) as typeof fetch;
+      try {
+        await openBell(r);
+        await openBell(r); // close
+        data["/api/messages"] = messages();
+        data["/api/messages/unread-count"] = { unread_count: 2 };
+        await openBell(r);
+        assertEqual(r.requests.length - before, 2, "同一时刻仅发一组列表和计数请求");
+      } finally {
+        globalThis.fetch = original;
+        gate.resolve();
+        await flush();
+      }
+      assertIncludes(r.text, "有 3 道错题待复习", "在途请求结束后刷新重开时的新通知");
+      assert(r.doc.body.querySelector('button[title="2 条未读通知"]') !== null, "重开后角标同步");
     }],
 
     ["下拉只取最新 6 条（limit=6）", async () => {

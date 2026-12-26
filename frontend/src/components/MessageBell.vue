@@ -118,7 +118,7 @@ const TRIGGER =
  * Four design trade-offs:
  *   1. Badge and list fetch separately: every page shows the badge; pulling 50 records
  *      for 2 characters isn't worth it;
- *   2. The list loads only on first open (fetching on mount would fire on every page);
+ *   2. Each open refreshes the list (fetching on mount would fire on every page);
  *   3. The dropdown shows only the latest BELL_LIMIT notifications — it is a glance,
  *      not an inbox. More than that goes to the full list page ("全部通知");
  *   4. Clicking an item = mark read (the dot turns gray in place): the notification
@@ -140,39 +140,57 @@ const hasMore = ref(false);
 const loading = ref(false);
 const markingAll = ref(false);
 const error = ref("");
-let loaded = false;
+let counting = false;
+let reloadList = false;
+let reloadCount = false;
 
 async function load(): Promise<void> {
+  if (loading.value) {
+    reloadList = true;
+    return;
+  }
+  reloadList = false;
   loading.value = true;
   error.value = "";
   try {
     const before = reads.latest;
     const res = await messageApi.list({ limit: BELL_LIMIT });
-    if (before !== reads.latest) return await load();
+    if (before !== reads.latest) reloadList = true;
+    if (reloadList) return;
     items.value = res.items;
     hasMore.value = res.has_more;
-    loaded = true;
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
     loading.value = false;
+    if (reloadList) void load();
   }
 }
 
 /** Badge refresh stays silent on failure: it's decorative, never an error bar. */
 async function refreshCount(): Promise<void> {
+  if (counting) {
+    reloadCount = true;
+    return;
+  }
+  reloadCount = false;
+  counting = true;
   try {
     const before = reads.latest;
     const count = await messageApi.unreadCount();
-    if (before === reads.latest) unreadCount.value = count;
+    if (!reloadCount && before === reads.latest) unreadCount.value = count;
   } catch {
     // Keep the last value.
+  } finally {
+    counting = false;
+    if (reloadCount) void refreshCount();
   }
 }
 
 function onOpenChange(open: boolean): void {
-  if (open && !loaded) void load();
-  if (open) void refreshCount();
+  if (!open) return;
+  void load();
+  void refreshCount();
 }
 
 /**
