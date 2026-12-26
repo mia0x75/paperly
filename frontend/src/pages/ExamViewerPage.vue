@@ -721,7 +721,10 @@ function moving(detail: ExamDetail): boolean {
 
 function adoptServer(detail: ExamDetail, fromPoll = false): void {
   if (disposed) return;
-  exam.value = detail;
+  // A poll may predate a successful summary or metadata edit.
+  exam.value = fromPoll && exam.value
+    ? { ...exam.value, pages: detail.pages, page_count: detail.page_count, reorder_status: detail.reorder_status }
+    : detail;
   if (pageIndex.value >= detail.pages.length) {
     pageIndex.value = Math.max(0, detail.pages.length - 1);
   }

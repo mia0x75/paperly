@@ -272,6 +272,40 @@ const suite: TestSuite = {
       assert(!!fresh, "整理完成后重取");
       assertEqual(src(), fresh, "拒绝旧响应");
     }],
+    ["页整理轮询的旧详情不能覆盖刚追加的总结", async () => {
+      const summary = sign("b", 1, 1, "乙") + "<p>新总结</p>";
+      const r = await mountViewer({ extra: { "POST /api/exams/5/summary": { summary } } });
+      clickButton(r.doc, "编辑试卷页");
+      await flush();
+      clickTitle(r.doc, "下移");
+      await flush();
+      viewerResponses["/api/exams/5"] = { ...EXAM, reorder_status: 2, pages: [...EXAM.pages].reverse() };
+      const fetch = globalThis.fetch;
+      let release!: () => void;
+      const delay = new Promise<void>((resolve) => { release = resolve; });
+      globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+        const response = await fetch(...args);
+        if (String(args[0]).endsWith("/exams/5")) await delay;
+        return response;
+      }) as typeof fetch;
+      try {
+        clickButton(r.doc, "保存");
+        await flush();
+        assertIncludes(r.text, "页整理处理中", "轮询等待响应");
+        const { editor } = r.doc.querySelector(".ProseMirror") as unknown as { editor: import("@tiptap/vue-3").Editor };
+        editor.commands.setContent("<p>新总结</p>");
+        await nextTick();
+        clickButton(r.doc, "追加总结");
+        await flush();
+        assertIncludes(r.text, "新总结", "追加成功");
+      } finally {
+        globalThis.fetch = fetch;
+        release();
+      }
+      await flush();
+      assertIncludes(r.text, "页已更新", "页整理完成");
+      assertIncludes(r.text, "新总结", "旧详情保留新总结");
+    }],
     ["另一设备整理中：等待完成后才读取最终页图", async () => {
       const r = await mountViewer({ exam: { ...EXAM, reorder_status: 0 } });
       const files = () => r.requests.filter((u) => u.endsWith("/file"));
