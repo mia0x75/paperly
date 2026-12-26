@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"paperly/internal/config"
@@ -29,6 +30,7 @@ type ExamService struct {
 	txm domain.TxManager
 	// SQLite can reuse a rolled-back ID before its directory has been removed.
 	uploadWriter chan struct{}
+	assetLock    sync.Locker
 	// image supplies the WebP compression tier used during upload (adjustable on the settings page).
 	image *ImageSettings
 }
@@ -48,6 +50,12 @@ func NewExamService(repo domain.ExamRepository, pageRepo domain.PageRepository, 
 // so existing callers (and tests) that never upload keep their constructor signature.
 func (s *ExamService) WithTxManager(txm domain.TxManager) *ExamService {
 	s.txm = txm
+	return s
+}
+
+// WithAssetLock serializes upload commits with backups and worker file moves.
+func (s *ExamService) WithAssetLock(lock sync.Locker) *ExamService {
+	s.assetLock = lock
 	return s
 }
 
@@ -178,6 +186,13 @@ func (s *ExamService) Upload(ctx context.Context, req UploadExamReq) (*domain.Ex
 		defer func() { <-s.uploadWriter }()
 	case <-ctx.Done():
 		return nil, 0, ctx.Err()
+	}
+	if s.assetLock != nil {
+		s.assetLock.Lock()
+		defer s.assetLock.Unlock()
+		if err := ctx.Err(); err != nil {
+			return nil, 0, err
+		}
 	}
 	var id int64
 	var dir string // created inside the tx; swept on any failure (see below)

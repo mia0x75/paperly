@@ -18,6 +18,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"paperly/internal/backup"
 	"paperly/internal/domain"
 	"paperly/internal/repository"
 	"paperly/internal/storage"
@@ -631,6 +632,40 @@ func (m *pausedRollback) WithinTx(_ context.Context, fn func(domain.Tx) error) e
 	close(m.rolledBack)
 	<-m.resume
 	return errors.New("commit failed")
+}
+
+func TestUploadExcludesBackupDuringRollback(t *testing.T) {
+	dir := t.TempDir()
+	var snapshot backup.Service
+	tx := &pausedRollback{newMockPaperRepo(), make(chan struct{}), make(chan struct{})}
+	svc := newTestExamService(tx.repo, dir).WithTxManager(tx).WithAssetLock(&snapshot.AssetLock)
+	page := PageFile{Open: func() (io.ReadCloser, error) {
+		if !snapshot.AssetLock.TryLock() {
+			return nil, errors.New("staging holds asset lock")
+		}
+		snapshot.AssetLock.Unlock()
+		return io.NopCloser(bytes.NewReader(samplePNG())), nil
+	}}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := svc.Upload(t.Context(), UploadExamReq{Pages: []PageFile{page, page}})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("upload ended before rollback: %v", err)
+	case <-tx.rolledBack:
+	}
+	available := snapshot.AssetLock.TryLock()
+	if available {
+		snapshot.AssetLock.Unlock()
+	}
+	close(tx.resume)
+	require.ErrorContains(t, <-done, "commit failed")
+	require.False(t, available, "backup can copy uncommitted pages")
+	require.True(t, snapshot.AssetLock.TryLock())
+	defer snapshot.AssetLock.Unlock()
+	require.NoDirExists(t, storage.PageDir(dir, 1))
 }
 
 func TestUploadRollbackCannotDeleteReusedID(t *testing.T) {

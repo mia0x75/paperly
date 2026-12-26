@@ -120,7 +120,6 @@ func main() {
 	// Image settings: loaded from disk into memory at startup, zero disk IO on the upload hot path;
 	// UI changes are written back to config.json.
 	imageSettings := service.NewImageSettings(cfgC.Image, config.DefaultPath())
-	examSvc := service.NewExamService(examRepo, pageRepo, dataDir, imageSettings).WithTxManager(db)
 	// Upload gate: concurrency + queue sized by the host memory tier (protects
 	// low-memory hosts from OOM while leaving high-memory hosts unlimited).
 	uploadGate := system.NewUploadGate(system.Tier())
@@ -171,9 +170,6 @@ func main() {
 	// /api/me* is a single group with three entries split by token audience; constructor params are
 	// (requireAny, requireParent).
 	authHandler := api.NewAuthHandler(authSvc, requireAny, requireParent)
-	// Built after authSvc: the summary endpoints resolve the author's display name
-	// via AuthService (parent nickname / kid name) when signing an appended segment.
-	examHandler := api.NewExamHandler(examSvc, uploadGate, authSvc)
 
 	// First-start onboarding: if the seed directory is empty, copy the built-in six-subject seed from
 	// embed.FS (idempotent, never overwrites modified files).
@@ -215,6 +211,11 @@ func main() {
 	onbBypassAny := httpmw.WithOnboardingBypass(logger, requireAny, onboardingSvc)
 
 	backupSvc := backup.NewService(opsRepo, metricRepo, dataDir)
+	examSvc := service.NewExamService(examRepo, pageRepo, dataDir, imageSettings).
+		WithTxManager(db).WithAssetLock(&backupSvc.AssetLock)
+	// Built after authSvc: the summary endpoints resolve the author's display name
+	// via AuthService (parent nickname / kid name) when signing an appended segment.
+	examHandler := api.NewExamHandler(examSvc, uploadGate, authSvc)
 	healthSvc := health.NewService(opsRepo, metricRepo, cursorRepo, dataDir)
 	systemOpsSvc := service.NewSystemOpsService(opsRepo, cursorRepo)
 	adminHandler := api.NewAdminHandler(backupSvc, healthSvc, systemOpsSvc, dataDir)
