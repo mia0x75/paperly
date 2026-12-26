@@ -106,7 +106,9 @@ func newHealthy(t *testing.T) (*Service, *fakeOpsRepo, *fakeMetricRepo, *fakeCur
 	}}
 	dir := t.TempDir()
 
-	svc := NewService(ops, met, cur, dir, func() ([]backup.Info, error) { return []backup.Info{{Integrity: "ok"}}, nil })
+	svc := NewService(ops, met, cur, dir, func() ([]backup.Info, error) {
+		return []backup.Info{{Integrity: "ok", CreatedAt: testNow.Add(-2*time.Hour).Format(time.RFC3339)}}, nil
+	})
 	svc.nowFn = func() time.Time { return testNow }
 	return svc, ops, met, cur, dir
 }
@@ -176,6 +178,19 @@ func TestHealthDatabaseIntegrityFail(t *testing.T) {
 	c := find(r, "database")
 	require.Equal(t, StatusError, c.Status)
 	require.Contains(t, c.Detail, "page 42 corrupt")
+}
+
+func TestHealthReadableBackupAge(t *testing.T) {
+	svc, _, _, _, _ := newHealthy(t)
+	created := testNow.Add(-25*time.Hour - time.Second)
+	svc.listBackups = func() ([]backup.Info, error) {
+		return []backup.Info{{CreatedAt: created.Format(time.RFC3339)}}, nil
+	}
+	require.Equal(t, StatusWarn, svc.checkLastBackup(t.Context()).Status)
+	created = created.Add(time.Second)
+	require.Equal(t, StatusOK, svc.checkLastBackup(t.Context()).Status)
+	created = testNow.Add(time.Minute)
+	require.Equal(t, StatusWarn, svc.checkLastBackup(t.Context()).Status)
 }
 
 func TestHealthRecentBackupMissing(t *testing.T) {

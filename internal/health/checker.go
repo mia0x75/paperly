@@ -196,6 +196,16 @@ func (s *Service) checkLastBackup(ctx context.Context) Check {
 	if len(items) == 0 {
 		return warn(key, title, value, "未找到可读取的备份快照，请立即备份")
 	}
+	// List is ordered by publication even after a clock rollback.
+	created, err := time.Parse(time.RFC3339, items[0].CreatedAt)
+	if err != nil {
+		return warn(key, title, value, "最新可读快照时间无效")
+	}
+	value = created.Local().Format("2006-01-02 15:04")
+	age = s.nowFn().Sub(created)
+	if age < 0 || age > WarnBackupAgeHours*time.Hour {
+		return warn(key, title, value, "最新可读快照已过期或时间异常，请检查系统时钟并重新备份")
+	}
 	return ok(key, title, value, fmt.Sprintf("距今 %s", age.Round(time.Hour)))
 }
 
