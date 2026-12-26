@@ -11,6 +11,7 @@ import { pickDate, selectText, setSelectAt as pickSelect } from "./controls";
 import { testWindow } from "./setup";
 import { useKidStore } from "../src/stores/kid";
 import { subjectApi, type Subject } from "../src/api/subject";
+import { examApi } from "../src/api/exam";
 import { KID_ID_KEY, KID_NAME_KEY, KID_GRADE_KEY } from "../src/lib/kidSession";
 import ExamCreatePage from "../src/pages/ExamCreatePage.vue";
 import type { Document } from "happy-dom";
@@ -123,6 +124,40 @@ function dropFiles(doc: Document, files: File[]): void {
 const suite: TestSuite = {
   name: "ExamCreatePage（多图 / 标题 / 下拉 / 上传）",
   cases: [
+    ["上传期间冻结表单和图片，失败后保留顺序并解锁", async () => {
+      const r = await mountCreate();
+      setSelectAt(r.doc, 1, "2");
+      setSelectAt(r.doc, 3, "3");
+      dropFiles(r.doc, [makeImageFile("a.png"), makeImageFile("b.png")]);
+      await flush();
+      const upload = examApi.uploadMany;
+      const pending = Promise.withResolvers<never>();
+      let calls = 0;
+      examApi.uploadMany = () => { calls++; return pending.promise; };
+      try {
+        clickButton(r.doc, "新增");
+        clickButton(r.doc, "新增");
+        await flush();
+        dropFiles(r.doc, [makeImageFile("c.png")]);
+        clickEl(r.doc.querySelector('[title="下移"]'));
+        clickEl(r.doc.querySelector('[title="移除"]'));
+        await flush();
+        assertEqual(calls, 1, "不能重复提交");
+        for (const el of r.doc.querySelectorAll('input, [role="combobox"], [aria-haspopup="dialog"], button[title]')) {
+          assert(isDisabled(el), `上传中禁用 ${el.outerHTML}`);
+        }
+      } finally {
+        pending.reject(new Error("上传中断"));
+        examApi.uploadMany = upload;
+        await flush();
+      }
+      assertIncludes(r.text, "上传中断", "提示失败");
+      assertEqual(Array.from(r.doc.querySelectorAll("img"), img => img.alt).join(), "a.png,b.png", "保留原页序");
+      assert(!isDisabled(findButton(r.doc, "新增")), "可重试");
+      clickEl(r.doc.querySelector('[title="移除"]'));
+      await flush();
+      assertEqual(r.doc.querySelectorAll("img").length, 1, "恢复编辑");
+    }],
     ["往返切换孩子时只接受最新科目响应和默认年级", async () => {
       const list = subjectApi.list;
       const pending: PromiseWithResolvers<Subject[]>[] = [];

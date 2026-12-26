@@ -24,7 +24,7 @@
              show this field. -->
         <label v-if="!hideOwner && !isKidRoute" class="flex flex-col gap-1 text-sm">
           <span class="text-muted-foreground">归属孩子 <span class="text-destructive">*</span></span>
-          <Select v-model="selectedKidId" :options="kidOptions" placeholder="请选择孩子" />
+          <Select v-model="selectedKidId" :disabled="uploading" :options="kidOptions" placeholder="请选择孩子" />
         </label>
 
         <div class="flex flex-col gap-1 text-sm">
@@ -33,13 +33,14 @@
             <!-- Subjects come from the owning kid's kid_subjects; a kid with none configured
                  shows an empty list (no mask fallback, no "show all" escape hatch). -->
           </span>
-          <Select v-model="form.subjectId" :options="subjectOptions" placeholder="请选择科目" />
+          <Select v-model="form.subjectId" :disabled="uploading" :options="subjectOptions" placeholder="请选择科目" />
         </div>
 
         <label class="flex flex-col gap-1 text-sm">
           <span class="text-muted-foreground">年级 <span class="text-destructive">*</span></span>
           <Select
             v-model="form.grade"
+            :disabled="uploading"
             :options="gradeOptions"
             placeholder="请选择年级"
             @change="gradeTouched = true"
@@ -48,12 +49,12 @@
 
         <label class="flex flex-col gap-1 text-sm">
           <span class="text-muted-foreground">试卷类型 <span class="text-destructive">*</span></span>
-          <Select v-model="form.examType" :options="examTypeOptions" placeholder="请选择类型" />
+          <Select v-model="form.examType" :disabled="uploading" :options="examTypeOptions" placeholder="请选择类型" />
         </label>
 
         <label class="flex flex-col gap-1 text-sm">
           <span class="text-muted-foreground">考试日期 <span class="text-destructive">*</span></span>
-          <DatePicker v-model="form.examDate" />
+          <DatePicker v-model="form.examDate" :disabled="uploading" />
         </label>
 
         <label class="flex flex-col gap-1 text-sm sm:col-span-2">
@@ -63,6 +64,7 @@
           </span>
           <input
             :value="form.title"
+            :disabled="uploading"
             type="text"
             :class="[FIELD_BASE, 'h-9']"
             placeholder="选择科目 / 年级 / 类型 / 日期后自动生成"
@@ -78,10 +80,10 @@
 
       <div
         class="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-6 py-8 text-center transition-colors"
-        :class="dragActive ? 'border-primary bg-primary/5' : 'hover:bg-muted/50'"
+        :class="uploading ? 'cursor-not-allowed opacity-50' : dragActive ? 'border-primary bg-primary/5' : 'hover:bg-muted/50'"
         @click="openPicker"
-        @dragover.prevent="dragActive = true"
-        @dragenter.prevent="dragActive = true"
+        @dragover.prevent="dragActive = !uploading"
+        @dragenter.prevent="dragActive = !uploading"
         @dragleave.prevent="dragActive = false"
         @drop.prevent="onDrop"
       >
@@ -92,6 +94,7 @@
         </p>
         <input
           ref="fileInput"
+          :disabled="uploading"
           type="file"
           accept="image/jpeg,image/png,image/webp"
           multiple
@@ -122,7 +125,7 @@
                 <button
                   type="button"
                   class="hover:bg-accent inline-flex min-h-11 min-w-11 items-center justify-center rounded transition-colors disabled:opacity-30"
-                  :disabled="i === 0"
+                  :disabled="uploading || i === 0"
                   title="上移"
                   @click="move(i, -1)"
                 >
@@ -131,7 +134,7 @@
                 <button
                   type="button"
                   class="hover:bg-accent inline-flex min-h-11 min-w-11 items-center justify-center rounded transition-colors disabled:opacity-30"
-                  :disabled="i === images.length - 1"
+                  :disabled="uploading || i === images.length - 1"
                   title="下移"
                   @click="move(i, 1)"
                 >
@@ -141,6 +144,7 @@
                   type="button"
                   class="hover:bg-accent text-destructive inline-flex min-h-11 min-w-11 items-center justify-center rounded transition-colors"
                   title="移除"
+                  :disabled="uploading"
                   @click="remove(i)"
                 >
                   <Icon name="close" :size="16" />
@@ -307,6 +311,7 @@ const selectedKidId = computed<number | null>({
 
 const canSubmit = computed(
   () =>
+    !uploading.value &&
     effectiveKidId.value > 0 &&
     form.subjectId > 0 &&
     form.grade > 0 &&
@@ -371,7 +376,8 @@ function onDrop(event: DragEvent): void {
 }
 
 /** Validate type and push; compression is server-side (EXIF + WebP). */
-async function addFiles(files: File[]): Promise<void> {
+function addFiles(files: File[]): void {
+  if (uploading.value) return;
   error.value = "";
   duplicateId.value = null;
   for (const f of files) {
@@ -389,6 +395,7 @@ async function addFiles(files: File[]): Promise<void> {
 }
 
 function move(index: number, delta: number): void {
+  if (uploading.value) return;
   const target = index + delta;
   if (target < 0 || target >= images.value.length) return;
   const arr = images.value;
@@ -397,6 +404,7 @@ function move(index: number, delta: number): void {
 }
 
 function remove(index: number): void {
+  if (uploading.value) return;
   const arr = images.value;
   const [item] = arr.splice(index, 1);
   if (item !== undefined) releaseImage(item);
