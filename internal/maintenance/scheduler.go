@@ -33,6 +33,8 @@ type MaintainerCursorRepo interface {
 type Runner interface {
 	// Run performs one full maintenance pass.
 	Run(ctx context.Context) error
+	// Backups follow local calendar days even between full passes.
+	enqueueBackup(ctx context.Context) error
 }
 
 // Scheduler schedules daily maintenance with "check on start + recheck hourly"
@@ -99,6 +101,9 @@ func (s *Scheduler) runIfDue(ctx context.Context) {
 		return
 	}
 	if !due {
+		if err := s.svc.enqueueBackup(ctx); err != nil {
+			s.log.Error("daily backup scheduling failed", "err", err)
+		}
 		return
 	}
 

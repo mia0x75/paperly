@@ -45,6 +45,8 @@ type countingRunner struct {
 	err   error
 }
 
+func (r *countingRunner) enqueueBackup(context.Context) error { return nil }
+
 func (r *countingRunner) Run(context.Context) error {
 	r.runs++
 	if r.onRun != nil {
@@ -115,6 +117,23 @@ func TestSchedulerSkipsWhenRecent(t *testing.T) {
 
 	s.runIfDue(context.Background())
 	require.Equal(t, 0, runner.runs, "1 小时前刚跑过，不应再跑")
+	require.Empty(t, cursors.upserted)
+}
+
+func TestSchedulerBacksUpOnNewLocalDayBeforeMaintenanceDue(t *testing.T) {
+	last := time.Date(2026, 1, 31, 23, 45, 0, 0, time.FixedZone("UTC+8", 8*60*60))
+	now := last.Add(30 * time.Minute)
+	tasks := &fakeTaskStore{backupDay: 20260131}
+	clock := func() time.Time { return now }
+	svc := NewService(nil, nil, tasks, nil, nil, t.TempDir(), discardSlog()).WithClock(clock)
+	cursors := &fakeCursorRepo{cur: &domain.MaintenanceCursor{LastRunAt: &last, LastStatus: domain.CursorStatusCompleted}}
+	s := NewScheduler(svc, cursors, discardSlog()).WithClock(clock)
+	s.runIfDue(t.Context())
+	s.runIfDue(t.Context())
+	require.Equal(t, 20260201, tasks.backupDay)
+	require.Len(t, tasks.inserted, 1)
+	require.Equal(t, domain.TaskKindBackup, tasks.inserted[0].Kind)
+	require.Zero(t, tasks.clearedDays)
 	require.Empty(t, cursors.upserted)
 }
 
