@@ -9,6 +9,8 @@ import { flush, mountPage, type MountResult } from "./mount";
 import { selectText } from "./controls";
 import { testWindow } from "./setup";
 import KidDetailPage from "../src/pages/KidDetailPage.vue";
+import ParentLayout from "../src/layouts/ParentLayout.vue";
+import { createMemoryHistory, createRouter } from "vue-router";
 import type { Document } from "happy-dom";
 
 const STUDENT = {
@@ -77,6 +79,18 @@ function jsonBody(r: MountResult, method: string, fragment: string): Record<stri
 const suite: TestSuite = {
   name: "KidDetailPage（查看 / 编辑 / 删除）",
   cases: [
+    ["切换学生时重建详情表单", async () => {
+      const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/kids/:id", component: KidDetailPage }] });
+      const r = await mountPage(ParentLayout, { router, path: "/kids/7", responses: {
+        "GET /api/kids/7": STUDENT,
+        "GET /api/kids/8": { ...STUDENT, id: 8, name: "小红" },
+        "GET /api/kids": STUDENTS,
+      } });
+      assertEqual(inputValue(r.doc, "text"), "小明", "原学生");
+      await router.push("/kids/8");
+      await flush();
+      assertEqual(inputValue(r.doc, "text"), "小红", "新学生");
+    }],
     ["展示学生只读信息", async () => {
       const r = await mountDetail();
       assertIncludes(r.text, "小明", "姓名");

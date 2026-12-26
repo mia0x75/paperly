@@ -1,6 +1,6 @@
 <template>
   <Layout variant="kid">
-    <router-view />
+    <router-view :key="$route.params.id?.toString()" />
   </Layout>
 </template>
 

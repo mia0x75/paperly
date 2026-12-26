@@ -67,7 +67,7 @@ export interface MountOptions {
    * clicks throw. Uses in-memory history + a catch-all route, loads no real pages,
    * and only records navigations.
    */
-  router?: boolean;
+  router?: boolean | ReturnType<typeof createRouter>;
   /**
    * Initial route path, default "/". Detail pages use `useRoute().params.id` for
    * the primary key, so pass e.g. `/exams/5`; the harness has parameterized routes
@@ -226,7 +226,7 @@ export async function mountPage(
 
   if (options.router !== false) {
     const Empty = { render: () => null };
-    const router = createRouter({
+    const router = typeof options.router === "object" ? options.router : createRouter({
       history: createMemoryHistory(),
       routes: [
         ...TEST_ROUTE_PATTERNS.map((pattern) =>
