@@ -63,7 +63,6 @@ func (m *onbKidRepo) List(context.Context, domain.ListKidsFilter) ([]*domain.Kid
 	return m.kids, nil
 }
 func (m *onbKidRepo) Update(context.Context, *domain.Kid) error                 { return nil }
-func (m *onbKidRepo) Graduate(context.Context, int64) error                     { return nil }
 func (m *onbKidRepo) UpdatePinHash(context.Context, int64, string) error        { return nil }
 func (m *onbKidRepo) SoftDelete(context.Context, int64) error                   { return nil }
 func (m *onbKidRepo) Restore(context.Context, int64) error                      { return nil }

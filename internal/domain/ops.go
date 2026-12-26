@@ -79,27 +79,17 @@ type MaintenanceCursor struct {
 	UpdatedAt  time.Time  `db:"updated_at"`
 }
 
-// SystemMetricsRepository reads/writes the system_metrics table.
-//
-// Writes upsert: counters accumulate, gauges overwrite. Reads aggregate (Sum/Max/Latest) for the
-// three health-check needs: "last 7 days", "today's max", "most recent time".
-//
-// is_gauge: 0=counter (count=count+1, read SUM), 1=gauge (count=excluded.count, read that day's
-// snapshot). SumSince/MaxSince skip gauge rows so gauges never pollute event counts.
+// SystemMetricsRepository stores daily counters and gauge snapshots in metrics.
 type SystemMetricsRepository interface {
 	// Inc adds 1 to today's counter for name.
 	Inc(ctx context.Context, name string) error
-	// SetMax sets today's counter to max(n, current) (for write-queue wait time).
+	// SetMax retains today's maximum and refreshes the last write time.
 	SetMax(ctx context.Context, name string, n int) error
 	// SetGauge overwrites today's gauge with value.
 	//
 	// Overwrite, not accumulate: a rerun (manual trigger, retry) that kept accumulating would
 	// double the volume and put a meaningless spike on the trend chart.
 	SetGauge(ctx context.Context, name string, value int64) error
-	// SumSince sums a counter over the last days (inclusive of today), 0 when no rows.
-	SumSince(ctx context.Context, name string, days int) (int, error)
-	// MaxSince returns a counter's max over the last days, 0 when no rows.
-	MaxSince(ctx context.Context, name string, days int) (int, error)
 	// LatestAt returns the metric's most recent write time, zero value + false when no rows.
 	LatestAt(ctx context.Context, name string) (time.Time, bool, error)
 	// DeleteOlderThan clears counter rows before cutoff, returning the deletion count.

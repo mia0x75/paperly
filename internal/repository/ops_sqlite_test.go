@@ -152,7 +152,7 @@ func TestOpsRepoSchemaDisplayTag(t *testing.T) {
 	require.Equal(t, "unknown", tag, "NULL 必须回显 unknown")
 }
 
-func TestSystemMetricRepoIncSumMaxLatest(t *testing.T) {
+func TestSystemMetricRepoIncSetMaxLatest(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
 	repo := NewSystemMetricRepoSQLite(db)
@@ -161,23 +161,20 @@ func TestSystemMetricRepoIncSumMaxLatest(t *testing.T) {
 	require.NoError(t, repo.Inc(ctx, "demo_success"))
 	require.NoError(t, repo.Inc(ctx, "demo_fail"))
 
-	sum, err := repo.SumSince(ctx, "demo_fail", 7)
-	require.NoError(t, err)
-	require.Equal(t, 1, sum)
-	sum, err = repo.SumSince(ctx, "demo_success", 7)
-	require.NoError(t, err)
-	require.Equal(t, 2, sum)
+	count := func(name string) int {
+		t.Helper()
+		var n int
+		require.NoError(t, db.Read().GetContext(ctx, &n, `SELECT count FROM metrics WHERE metric_name=? AND is_gauge=0`, name))
+		return n
+	}
+	require.Equal(t, 1, count("demo_fail"))
+	require.Equal(t, 2, count("demo_success"))
 
 	// SetMax is the day-peak semantics, not accumulation.
-	require.NoError(t, repo.SetMax(ctx, "write_queue_max_wait_ms", 120))
-	require.NoError(t, repo.SetMax(ctx, "write_queue_max_wait_ms", 30))
-	require.NoError(t, repo.SetMax(ctx, "write_queue_max_wait_ms", 900))
-	mx, err := repo.MaxSince(ctx, "write_queue_max_wait_ms", 7)
-	require.NoError(t, err)
-	require.Equal(t, 900, mx)
-	sum, err = repo.SumSince(ctx, "write_queue_max_wait_ms", 7)
-	require.NoError(t, err)
-	require.Equal(t, 900, sum, "SetMax 不该把三次写累加成 1050")
+	require.NoError(t, repo.SetMax(ctx, "demo_peak", 120))
+	require.NoError(t, repo.SetMax(ctx, "demo_peak", 900))
+	require.NoError(t, repo.SetMax(ctx, "demo_peak", 30))
+	require.Equal(t, 900, count("demo_peak"))
 
 	// LatestAt reads updated_at (minute-level), not metric_date (day-level).
 	require.NoError(t, repo.SetMax(ctx, domain.MetricBackupLastAt, 1))
@@ -191,14 +188,6 @@ func TestSystemMetricRepoIncSumMaxLatest(t *testing.T) {
 	_, found, err = repo.LatestAt(ctx, "never_happened")
 	require.NoError(t, err)
 	require.False(t, found)
-
-	// With no rows Sum/Max return 0.
-	sum, err = repo.SumSince(ctx, "never_happened", 7)
-	require.NoError(t, err)
-	require.Equal(t, 0, sum)
-	mx, err = repo.MaxSince(ctx, "never_happened", 7)
-	require.NoError(t, err)
-	require.Equal(t, 0, mx)
 }
 
 func TestSystemMetricRepoDeleteOlderThan(t *testing.T) {

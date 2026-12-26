@@ -91,12 +91,6 @@ func (f *fakeKidRepo) ExistsByName(_ context.Context, _ string, _ int64) (bool, 
 	return false, nil
 }
 func (f *fakeKidRepo) Restore(_ context.Context, _ int64) error { return nil }
-func (f *fakeKidRepo) Graduate(_ context.Context, _ int64) error {
-	if f.kid != nil && f.kid.Status == domain.KidStatusActive {
-		f.kid.Status = domain.KidStatusGraduated
-	}
-	return nil
-}
 func (f *fakeKidRepo) GetByAccessCode(_ context.Context, _ string) (*domain.Kid, error) {
 	return nil, domain.ErrNotFound
 }

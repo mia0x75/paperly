@@ -54,12 +54,6 @@ type adminMetricRepo struct {
 func (f *adminMetricRepo) Inc(context.Context, string) error             { return nil }
 func (f *adminMetricRepo) SetMax(context.Context, string, int) error     { return nil }
 func (f *adminMetricRepo) SetGauge(context.Context, string, int64) error { return nil }
-func (f *adminMetricRepo) SumSince(context.Context, string, int) (int, error) {
-	return 0, nil
-}
-func (f *adminMetricRepo) MaxSince(context.Context, string, int) (int, error) {
-	return 0, nil
-}
 func (f *adminMetricRepo) LatestAt(context.Context, string) (time.Time, bool, error) {
 	return f.lastAt, f.hasAt, nil
 }

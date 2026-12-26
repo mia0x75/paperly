@@ -65,31 +65,6 @@ SET count = excluded.count, updated_at = excluded.updated_at`, name, value)
 	return nil
 }
 
-// Totals last days days; restricted to is_gauge=0 (excludes size snapshots).
-func (r *SystemMetricRepoSQLite) SumSince(ctx context.Context, name string, days int) (int, error) {
-	var total sql.NullInt64
-	err := r.readExt().QueryRowContext(ctx, `
-SELECT COALESCE(SUM(count), 0) FROM metrics
-WHERE metric_name = ? AND is_gauge = 0 AND metric_date >= date('now', ?)`,
-		name, fmt.Sprintf("-%d day", days)).Scan(&total)
-	if err != nil {
-		return 0, fmt.Errorf("sum system metric %s: %w", name, err)
-	}
-	return int(total.Int64), nil
-}
-
-func (r *SystemMetricRepoSQLite) MaxSince(ctx context.Context, name string, days int) (int, error) {
-	var mx sql.NullInt64
-	err := r.readExt().QueryRowContext(ctx, `
-SELECT COALESCE(MAX(count), 0) FROM metrics
-WHERE metric_name = ? AND is_gauge = 0 AND metric_date >= date('now', ?)`,
-		name, fmt.Sprintf("-%d day", days)).Scan(&mx)
-	if err != nil {
-		return 0, fmt.Errorf("max system metric %s: %w", name, err)
-	}
-	return int(mx.Int64), nil
-}
-
 // Reads updated_at (not metric_date) to preserve minute-level precision.
 func (r *SystemMetricRepoSQLite) LatestAt(ctx context.Context, name string) (time.Time, bool, error) {
 	var ts sql.NullString

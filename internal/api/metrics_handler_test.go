@@ -38,12 +38,6 @@ type fakeSystemMetrics struct {
 func (f *fakeSystemMetrics) Inc(context.Context, string) error             { return nil }
 func (f *fakeSystemMetrics) SetMax(context.Context, string, int) error     { return nil }
 func (f *fakeSystemMetrics) SetGauge(context.Context, string, int64) error { return nil }
-func (f *fakeSystemMetrics) SumSince(context.Context, string, int) (int, error) {
-	return 0, nil
-}
-func (f *fakeSystemMetrics) MaxSince(context.Context, string, int) (int, error) {
-	return 0, nil
-}
 func (f *fakeSystemMetrics) LatestAt(context.Context, string) (time.Time, bool, error) {
 	return time.Time{}, false, nil
 }

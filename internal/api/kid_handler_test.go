@@ -96,15 +96,6 @@ func (r *apiTestRepo) Restore(_ context.Context, id int64) error {
 	return nil
 }
 
-func (r *apiTestRepo) Graduate(_ context.Context, id int64) error {
-	s, ok := r.byID[id]
-	if !ok || s.Status != domain.KidStatusActive {
-		return domain.ErrNotFound
-	}
-	s.Status = domain.KidStatusGraduated
-	return nil
-}
-
 func (r *apiTestRepo) ExistsByName(_ context.Context, name string, excludeID int64) (bool, error) {
 	for _, s := range r.byID {
 		if s.ID != excludeID && s.Name == name {

@@ -89,7 +89,7 @@ func (f *fakeTaskStore) Fail(_ context.Context, id int64, lastError string, retr
 	return nil
 }
 
-// In-memory KidStore: lookups by id; Update overwrites and Graduate records.
+// In-memory KidStore records promotions and graduations.
 type fakeKidStore struct {
 	kids      map[int64]*domain.Kid
 	updates   []*domain.Kid

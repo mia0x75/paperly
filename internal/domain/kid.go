@@ -91,9 +91,6 @@ type KidRepository interface {
 	// Restore revives a soft-deleted kid to active. A non-deleted state does not match ->
 	// ErrNotFound (the service validates first for a clearer error).
 	Restore(ctx context.Context, id int64) error
-	// Graduate sets an active kid to graduated. Only active matches; graduated/deleted ->
-	// ErrNotFound. Fired the year after the grade reaches 12.
-	Graduate(ctx context.Context, id int64) error
 	ExistsByAccessCode(ctx context.Context, code string) (bool, error)
 	// ExistsByName reports whether the name is taken (table-wide unique, any status). excludeID > 0
 	// excludes that row (update); pass 0 on create.

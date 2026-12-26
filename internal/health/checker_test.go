@@ -63,8 +63,6 @@ func (f *fakeMetricRepo) DeleteGaugeOlderThan(context.Context, string) (int64, e
 func (f *fakeMetricRepo) GaugeSeries(context.Context, []string, int) ([]domain.GaugePoint, error) {
 	return nil, nil
 }
-func (f *fakeMetricRepo) SumSince(context.Context, string, int) (int, error) { return 0, f.err }
-func (f *fakeMetricRepo) MaxSince(context.Context, string, int) (int, error) { return 0, f.err }
 func (f *fakeMetricRepo) LatestAt(_ context.Context, name string) (time.Time, bool, error) {
 	if f.err != nil {
 		return time.Time{}, false, f.err

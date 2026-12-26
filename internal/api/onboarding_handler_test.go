@@ -31,7 +31,6 @@ func (m *onbMemKidRepo) List(context.Context, domain.ListKidsFilter) ([]*domain.
 	return m.kids, nil
 }
 func (m *onbMemKidRepo) Update(context.Context, *domain.Kid) error                { return nil }
-func (m *onbMemKidRepo) Graduate(context.Context, int64) error                    { return nil }
 func (m *onbMemKidRepo) UpdatePinHash(context.Context, int64, string) error       { return nil }
 func (m *onbMemKidRepo) SoftDelete(context.Context, int64) error                  { return nil }
 func (m *onbMemKidRepo) Restore(context.Context, int64) error                     { return nil }

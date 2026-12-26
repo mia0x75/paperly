@@ -160,20 +160,6 @@ WHERE id = ? AND status = ?`
 	return affectedOrNotFound(res, "kid")
 }
 
-// Graduate marks an enrolled kid as graduated (status=2), triggered by the graduation
-// branch of grade advancement (raw_target > 12). It matches only status=active(1) rows;
-// already-graduated or soft-deleted rows fall through to ErrNotFound, since the
-// idempotency gate guarantees a single advancement. Uses the write pool.
-func (r *KidRepoSQLite) Graduate(ctx context.Context, id int64) error {
-	const q = `UPDATE kids SET status = ?, updated_at = CURRENT_TIMESTAMP
-WHERE id = ? AND status = ?`
-	res, err := r.writeExt().ExecContext(ctx, q, domain.KidStatusGraduated, id, domain.KidStatusActive)
-	if err != nil {
-		return fmt.Errorf("graduate kid: %w", err)
-	}
-	return affectedOrNotFound(res, "kid")
-}
-
 // ExistsByName reports whether the name is taken (unique table-wide, regardless of
 // status). Uses the read pool. excludeID > 0 excludes that row for update scenarios.
 // Comparison is exact; the caller has already TrimSpace'd.

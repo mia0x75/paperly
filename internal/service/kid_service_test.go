@@ -72,15 +72,6 @@ func (m *memKidRepo) Update(_ context.Context, s *domain.Kid) error {
 	return nil
 }
 
-func (m *memKidRepo) Graduate(_ context.Context, id int64) error {
-	cur, ok := m.byID[id]
-	if !ok {
-		return domain.ErrNotFound
-	}
-	cur.Status = domain.KidStatusGraduated
-	return nil
-}
-
 func (m *memKidRepo) SoftDelete(_ context.Context, id int64) error {
 	cur, ok := m.byID[id]
 	if !ok {

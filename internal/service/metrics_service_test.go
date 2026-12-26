@@ -38,12 +38,6 @@ type stubSystemMetrics struct {
 func (s *stubSystemMetrics) Inc(context.Context, string) error             { return nil }
 func (s *stubSystemMetrics) SetMax(context.Context, string, int) error     { return nil }
 func (s *stubSystemMetrics) SetGauge(context.Context, string, int64) error { return nil }
-func (s *stubSystemMetrics) SumSince(context.Context, string, int) (int, error) {
-	return 0, nil
-}
-func (s *stubSystemMetrics) MaxSince(context.Context, string, int) (int, error) {
-	return 0, nil
-}
 func (s *stubSystemMetrics) LatestAt(context.Context, string) (time.Time, bool, error) {
 	return time.Time{}, false, nil
 }

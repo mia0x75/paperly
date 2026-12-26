@@ -825,8 +825,7 @@ AI 产出**不落独立审核队列表**——审核状态内联到 `questions`�
 
 ### 8.6 数据体检
 
-- **指标源**：`metrics` 日聚合（打点口径见 3.16 节），体检读「近 7 天合计」：
-  `SELECT COALESCE(SUM(count),0) FROM metrics WHERE metric_name=? AND metric_date >= date('now','-6 days')`。
+- **指标源**：`metrics` 按日聚合，体检从 `backup_last_at` 的最近写入时间判断备份是否过期。
 - **任务队列**：待办 / 失败数（`tasks WHERE status=0` / `status=3`）。
 - **游标状态**：`SELECT task_name, last_id, last_run_at, last_status FROM cursors ORDER BY task_name`。
 - **保留策略**：`metrics` 留 **90 天**（每日维护顺带清理）；`tasks` 清 30 天前的

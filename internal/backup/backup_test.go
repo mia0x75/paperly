@@ -65,7 +65,6 @@ type fakeMetricRepo struct {
 	maxSet map[string]int
 	latest time.Time
 	found  bool
-	sums   map[string]int
 	err    error
 	incErr error
 }
@@ -82,7 +81,7 @@ func (f *fakeMetricRepo) count(name string) int {
 }
 
 func newFakeMetricRepo() *fakeMetricRepo {
-	return &fakeMetricRepo{maxSet: map[string]int{}, sums: map[string]int{}}
+	return &fakeMetricRepo{maxSet: map[string]int{}}
 }
 
 func (f *fakeMetricRepo) Inc(_ context.Context, name string) error {
@@ -95,20 +94,6 @@ func (f *fakeMetricRepo) SetMax(_ context.Context, name string, n int) error {
 		f.maxSet[name] = n
 	}
 	return nil
-}
-
-func (f *fakeMetricRepo) SumSince(_ context.Context, name string, _ int) (int, error) {
-	if f.err != nil {
-		return 0, f.err
-	}
-	return f.sums[name], nil
-}
-
-func (f *fakeMetricRepo) MaxSince(_ context.Context, name string, _ int) (int, error) {
-	if f.err != nil {
-		return 0, f.err
-	}
-	return f.maxSet[name], nil
 }
 
 func (f *fakeMetricRepo) LatestAt(_ context.Context, name string) (time.Time, bool, error) {

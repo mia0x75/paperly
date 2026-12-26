@@ -1851,13 +1851,13 @@ CREATE TABLE migrations (
 
 ## 一、业务用途
 
-为单机环境提供轻量级可观测性指标存储：按"指标名 + 日期"聚合当日累计计数，支撑体检页近 7 天异常报警。
+按“指标名 + 日期”保存事件计数和体量快照，供体检和存储趋势使用。
 
 **核心场景**：
-- 应用运行中打点（如 `parse_fail`、`backup_success`）
+- 记录备份与维护的执行结果
 - 每日一行一指标（upsert）
-- 体检页读"近 7 天某指标合计"
-- 定期清理 90 天前的旧数据
+- 体检页读取最近一次备份时间
+- 按指标类型定期清理旧数据
 
 **边界**：
 - **不是日志表** —— 不记录"每次事件的明细"，只记录"当日累计数"
@@ -1870,7 +1870,7 @@ CREATE TABLE migrations (
 
 | 字段名 | 数据类型 | 约束条件 | 默认值 | 业务定义与规则说明 |
 |--------|----------|----------|--------|---------------------|
-| `metric_name` | `TEXT` | NOT NULL | 无 | 指标名（如 `parse_fail` / `db_size_kb`） |
+| `metric_name` | `TEXT` | NOT NULL | 无 | 指标名（如 `backup_success` / `db_size_kb`） |
 | `metric_date` | `DATETIME` | NOT NULL | 无 | 日期分区（ISO8601，本地日） |
 | `count` | `INTEGER` | NOT NULL | `0` | counter=当日累计次数；gauge=当日取值快照 |
 | `is_gauge` | `INTEGER` | NOT NULL | `0` | `0`=counter（累加） / `1`=gauge（覆盖） |
@@ -1919,7 +1919,7 @@ CREATE INDEX idx_metrics_date ON metrics(metric_date);
 
 | 指标名 | 打点时机 |
 |--------|----------|
-| `parse_fail` | JSON / 时间窗解析失败 |
+| `backup_last_at` | 成功备份时刷新 `updated_at`，当日值保持为 1 |
 | `backup_success` | 备份成功 |
 | `backup_fail` | 备份失败 |
 | `maintenance_success` | 定时任务完成 |
@@ -1979,17 +1979,11 @@ DO UPDATE SET count = excluded.count, updated_at = excluded.updated_at;
 注意 DO UPDATE 里 **不能写 `count = count + 1`**：每日维护重跑（手动触发、失败重试）
 会把体量翻倍，图上出现毫无意义的尖峰。
 
-### 6.4 读近 7 天合计
+### 6.4 读取最近备份时间和体量趋势
 
 ```sql
-SELECT COALESCE(SUM(count), 0)
-FROM metrics
-WHERE metric_name = 'parse_fail'
-  AND is_gauge = 0
-  AND metric_date >= date('now', '-6 days', 'localtime');
+SELECT MAX(updated_at) FROM metrics WHERE metric_name = 'backup_last_at';
 ```
-
-**体检页展示**："近 7 天解析失败 N 次"——超阈值（如 > 20）标 ⚠️。
 
 读体量趋势走 gauge 分支：`WHERE metric_name = 'db_size_kb' AND is_gauge = 1
 AND metric_date >= date('now', '-29 days', 'localtime')`，按日期升序取 `count`。
@@ -2002,7 +1996,7 @@ DELETE FROM metrics WHERE metric_date < date('now','-90 day','localtime')  AND i
 DELETE FROM metrics WHERE metric_date < date('now','-365 day','localtime') AND is_gauge = 1;
 ```
 
-**保留策略分档**：counter 90 天（体检只需近 7 天，留 90 天足够回溯）；
+**保留策略分档**：counter 90 天；
 gauge 365 天——体量是慢变量，90 天看不出增长斜率，而一年的日粒度也只有 365 行。
 
 ---

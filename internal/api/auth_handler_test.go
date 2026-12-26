@@ -166,15 +166,6 @@ func (m *memAuthKidRepo) Restore(_ context.Context, id int64) error {
 	return nil
 }
 
-func (m *memAuthKidRepo) Graduate(_ context.Context, id int64) error {
-	cur, ok := m.byID[id]
-	if !ok || cur.Status != domain.KidStatusActive {
-		return domain.ErrNotFound
-	}
-	cur.Status = domain.KidStatusGraduated
-	return nil
-}
-
 func (m *memAuthKidRepo) ExistsByAccessCode(_ context.Context, code string) (bool, error) {
 	for _, k := range m.byID {
 		if k.AccessCode == code {
