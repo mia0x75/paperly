@@ -10,12 +10,15 @@ package backup
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -123,22 +126,17 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, 0, s.fail(ctx, fmt.Errorf("create backup dir: %w", err))
 	}
-	dbName := backupFilePrefix + ts + ".db"
-	dbPath := filepath.Join(dir, dbName)
-
-	// AssetLock serializes manual and scheduled runs, but they can share a second.
-	// VacuumInto removes its target, so never pass it an existing snapshot.
-	if _, err := os.Lstat(dbPath); err == nil {
-		return nil, 0, s.fail(ctx, fmt.Errorf("backup %s: %w", dbName, os.ErrExist))
-	} else if !os.IsNotExist(err) {
-		return nil, 0, s.fail(ctx, fmt.Errorf("check backup target: %w", err))
-	}
-	// Never merge a previous run's files into the copy being verified.
+	stem := filepath.Join(dir, backupFilePrefix+ts)
+	dbPath := stem + ".db"
+	dbName := filepath.Base(dbPath)
 	assetRoot := filepath.Join(dir, copiedDirName("assets", ts))
-	if st, err := os.Lstat(assetRoot); err == nil && !st.Mode().IsRegular() {
-		return nil, 0, s.fail(ctx, fmt.Errorf("backup assets %s: %w", ts, os.ErrExist))
-	} else if err != nil && !os.IsNotExist(err) {
-		return nil, 0, s.fail(ctx, fmt.Errorf("check backup assets: %w", err))
+	// Rollback must never remove files left by a previous run at this timestamp.
+	for _, path := range []string{dbPath, assetRoot, stem + ".manifest.json", stem + ".pruning"} {
+		if _, err := os.Lstat(path); err == nil {
+			return nil, 0, s.fail(ctx, fmt.Errorf("backup %s: %w", dbName, os.ErrExist))
+		} else if !os.IsNotExist(err) {
+			return nil, 0, s.fail(ctx, fmt.Errorf("check backup target: %w", err))
+		}
 	}
 	if err := s.opsRepo.VacuumInto(ctx, dbPath); err != nil {
 		return nil, 0, s.fail(ctx, err)
@@ -201,10 +199,8 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 		// files are already complete, only the old ones were not pruned. Log the
 		// fail so the health page can surface it, but do not mark an already
 		// usable backup as failed.
+		slog.ErrorContext(ctx, "backup retention failed", "error", err)
 		_ = s.metrics.Inc(ctx, domain.MetricBackupFail)
-		_ = s.metrics.Inc(ctx, domain.MetricBackupSuccess)
-		_ = s.metrics.SetMax(ctx, domain.MetricBackupLastAt, 1)
-		return m, 0, nil
 	}
 	if pruned > 0 {
 		_ = s.metrics.Inc(ctx, "backup_pruned")
@@ -260,35 +256,116 @@ func (s *Service) writeManifest(dir, ts string, m *Manifest) error {
 // deleted DBs.
 func (s *Service) applyRetention() (int, error) {
 	pruned := 0
+	var failures error
 	for _, t := range tierOrder {
 		dir := filepath.Join(s.backupRoot(), string(t))
+		entries, err := os.ReadDir(dir)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return pruned, errors.Join(failures, err)
+		}
+		for _, entry := range entries {
+			n := entry.Name()
+			if !strings.HasPrefix(n, backupFilePrefix) || !strings.HasSuffix(n, ".pruning") {
+				continue
+			}
+			ts := strings.TrimSuffix(strings.TrimPrefix(n, backupFilePrefix), ".pruning")
+			m, err := readSnapshotManifest(dir, ts, n)
+			if err != nil {
+				failures = errors.Join(failures, err)
+				continue
+			}
+			count, err := s.prune(dir, m, true)
+			pruned += count
+			failures = errors.Join(failures, err)
+		}
 		snapshots, err := listBackupFiles(dir)
 		if err != nil {
-			return pruned, err
+			return pruned, errors.Join(failures, err)
 		}
 		keep := retentionCounts[t]
 		if len(snapshots) <= keep {
 			continue
 		}
 		for _, m := range snapshots[keep:] {
-			name := m.DBFile
-			// Removing the DB makes this snapshot invisible to new exports.
-			s.exportMu.Lock()
-			if s.exports[name] > 0 {
-				s.exportMu.Unlock()
-				continue
-			}
-			err := os.Remove(filepath.Join(dir, name))
-			s.exportMu.Unlock()
-			if err != nil && !os.IsNotExist(err) {
-				return pruned, fmt.Errorf("prune backup %s/%s: %w", t, name, err)
-			}
-			_ = os.Remove(filepath.Join(dir, backupFilePrefix+m.Timestamp+".manifest.json"))
-			_ = os.RemoveAll(filepath.Join(dir, copiedDirName("assets", m.Timestamp)))
-			pruned++
+			count, err := s.prune(dir, m, false)
+			pruned += count
+			failures = errors.Join(failures, err)
 		}
 	}
-	return pruned, nil
+	return pruned, failures
+}
+
+// Rename the manifest under the download lock. New exports cannot see it,
+// and the marker survives until every other part has been removed.
+func (s *Service) prune(dir string, m Manifest, resume bool) (int, error) {
+	stem := filepath.Join(dir, backupFilePrefix+m.Timestamp)
+	manifest, marker := stem+".manifest.json", stem+".pruning"
+	other := marker
+	if resume {
+		other = manifest
+		if st, err := os.Lstat(stem + ".db"); err == nil {
+			if !st.Mode().IsRegular() || st.Size() != m.DBBytes {
+				return 0, fmt.Errorf("prune marker does not match %s", m.DBFile)
+			}
+		} else if !os.IsNotExist(err) {
+			return 0, err
+		}
+	}
+	if _, err := os.Lstat(other); err == nil {
+		return 0, fmt.Errorf("prune conflict %s: %w", other, os.ErrExist)
+	} else if !os.IsNotExist(err) {
+		return 0, err
+	}
+	s.exportMu.Lock()
+	if s.exports[m.DBFile] > 0 {
+		s.exportMu.Unlock()
+		return 0, nil
+	}
+	var err error
+	if !resume {
+		err = os.Rename(manifest, marker)
+	}
+	s.exportMu.Unlock()
+	if err != nil {
+		return 0, fmt.Errorf("prune %s: %w", m.DBFile, err)
+	}
+	if err := os.Remove(stem + ".db"); err != nil && !os.IsNotExist(err) {
+		return 0, err
+	}
+	if err := os.RemoveAll(filepath.Join(dir, copiedDirName("assets", m.Timestamp))); err != nil {
+		return 0, err
+	}
+	if err := os.Remove(marker); err != nil {
+		return 0, err
+	}
+	return 1, nil
+}
+
+func readSnapshotManifest(dir, ts, name string) (Manifest, error) {
+	var m Manifest
+	if _, err := time.Parse(backupTimestampLayout, ts); err != nil {
+		return m, err
+	}
+	path := filepath.Join(dir, name)
+	st, err := os.Lstat(path)
+	if err != nil {
+		return m, err
+	}
+	if !st.Mode().IsRegular() {
+		return m, fmt.Errorf("invalid backup manifest %s", name)
+	}
+	blob, err := os.ReadFile(path)
+	if err != nil {
+		return m, err
+	}
+	if json.Unmarshal(blob, &m) != nil || m.Timestamp != ts || m.DBFile != backupFilePrefix+ts+".db" ||
+		m.Tier != filepath.Base(dir) || m.DBIntegrity != "ok" || m.AssetsBytes < 0 || m.DBBytes <= 0 {
+		return m, fmt.Errorf("invalid backup manifest %s", name)
+	}
+	return m, nil
 }
 
 // listBackupFiles returns validated manifests, newest first.
@@ -309,17 +386,12 @@ func listBackupFiles(dir string) ([]Manifest, error) {
 		if len(n) > len(backupFilePrefix)+3 &&
 			n[:len(backupFilePrefix)] == backupFilePrefix && n[len(n)-3:] == ".db" {
 			ts := n[len(backupFilePrefix) : len(n)-3]
-			if _, err := time.Parse(backupTimestampLayout, ts); err != nil {
-				continue
-			}
-			blob, err := os.ReadFile(filepath.Join(dir, backupFilePrefix+ts+".manifest.json"))
-			var m Manifest
-			if err != nil || json.Unmarshal(blob, &m) != nil || m.Timestamp != ts || m.DBFile != n ||
-				m.Tier != filepath.Base(dir) || m.DBIntegrity != "ok" || m.AssetsBytes < 0 {
+			m, err := readSnapshotManifest(dir, ts, backupFilePrefix+ts+".manifest.json")
+			if err != nil {
 				continue
 			}
 			st, err := e.Info()
-			if err != nil || !st.Mode().IsRegular() || st.Size() != m.DBBytes || m.DBBytes <= 0 {
+			if err != nil || !st.Mode().IsRegular() || st.Size() != m.DBBytes {
 				continue
 			}
 			if m.AssetsBytes > 0 {

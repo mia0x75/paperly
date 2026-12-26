@@ -296,6 +296,88 @@ func seedSnapshot(t *testing.T, dir, ts string) {
 	require.NoError(t, new(Service).writeManifest(dir, ts, &m))
 }
 
+func TestRetentionRetriesAssetRemoval(t *testing.T) {
+	svc, _, _, _ := newTestService(t, fixedNow())
+	dir := filepath.Join(svc.backupRoot(), "weekly")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	for i := 0; i <= WeeklyKeep; i++ {
+		seedSnapshot(t, dir, fixedNow().Add(time.Duration(i)*time.Second).Format(backupTimestampLayout))
+	}
+	ts := fixedNow().Format(backupTimestampLayout)
+	assets := filepath.Join(dir, copiedDirName("assets", ts))
+	require.NoError(t, os.Mkdir(assets, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(assets, "page"), []byte("page"), 0o600))
+	require.NoError(t, os.Chmod(assets, 0o500))
+	defer func() { _ = os.Chmod(assets, 0o750) }()
+	if err := os.WriteFile(filepath.Join(assets, "probe"), nil, 0o600); err == nil {
+		t.Skip("filesystem permits writes to read-only directories")
+	}
+	n, err := svc.applyRetention()
+	require.ErrorIs(t, err, os.ErrPermission)
+	require.Zero(t, n)
+	stem := filepath.Join(dir, backupFilePrefix+ts)
+	require.NoFileExists(t, stem+".db")
+	require.FileExists(t, stem+".pruning")
+	require.NoError(t, os.Chmod(assets, 0o750))
+	n, err = svc.applyRetention()
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.NoDirExists(t, assets)
+	require.NoFileExists(t, stem+".pruning")
+}
+
+func TestRetentionResumesInterruptedPrune(t *testing.T) {
+	svc, _, metrics, root := newTestService(t, fixedNow())
+	dir := filepath.Join(svc.backupRoot(), "weekly")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	ts := fixedNow().Add(-time.Hour).Format(backupTimestampLayout)
+	seedSnapshot(t, dir, ts)
+	stem := filepath.Join(dir, backupFilePrefix+ts)
+	assets := filepath.Join(dir, copiedDirName("assets", ts))
+	require.NoError(t, os.Mkdir(assets, 0o750))
+	require.NoError(t, os.Rename(stem+".manifest.json", stem+".pruning"))
+	// A nonempty directory makes removal fail even as root.
+	require.NoError(t, os.Remove(stem+".db"))
+	require.NoError(t, os.MkdirAll(stem+".db/block", 0o750))
+	m, n, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	require.NotNil(t, m)
+	require.Zero(t, n)
+	require.Equal(t, 1, metrics.count(domain.MetricBackupFail))
+	require.FileExists(t, stem+".pruning")
+	_, err = svc.StreamExport(t.Context(), filepath.Base(stem)+".db")
+	require.ErrorIs(t, err, ErrBackupNotFound)
+	require.NoError(t, os.RemoveAll(stem+".db"))
+	// Simulate restarting after the DB was removed but assets remain.
+	svc = NewService(&fakeOpsRepo{}, metrics, root)
+	n, err = svc.applyRetention()
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	require.NoDirExists(t, assets)
+	require.NoFileExists(t, stem+".pruning")
+	require.FileExists(t, filepath.Join(dir, m.DBFile))
+}
+
+func TestRetentionIgnoresUntrustedMarkers(t *testing.T) {
+	svc, _, _, _ := newTestService(t, fixedNow())
+	m, _, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	dir := filepath.Join(svc.backupRoot(), m.Tier)
+	stem := filepath.Join(dir, backupFilePrefix+m.Timestamp)
+	blob, err := os.ReadFile(stem + ".manifest.json")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(stem+".pruning", blob, 0o600))
+	_, err = svc.applyRetention()
+	require.Error(t, err)
+	require.FileExists(t, stem+".db")
+	require.FileExists(t, stem+".manifest.json")
+	require.NoError(t, os.Remove(stem+".manifest.json"))
+	require.NoError(t, os.WriteFile(stem+".db", []byte("different"), 0o600))
+	_, err = svc.applyRetention()
+	require.Error(t, err)
+	require.FileExists(t, stem+".db")
+}
+
 func TestBackupRetentionKeepsTierLimits(t *testing.T) {
 	// 2026-09-10 is Thursday -> daily tier
 	now := time.Date(2026, 9, 10, 3, 0, 0, 0, time.UTC)
@@ -437,8 +519,23 @@ func TestBackupCopiesMissingAssetsIsZero(t *testing.T) {
 	require.Equal(t, int64(0), m.AssetsBytes)
 }
 
-// TestCreateNoPartialBackupOnAssetsFailure builds a failure with an "assets
-// directory exists but is unreadable" setup.
+func TestCreatePreservesPreviousBackupArtifacts(t *testing.T) {
+	for _, name := range []string{"assets_20260928_030000", "paperly_20260928_030000.manifest.json", "paperly_20260928_030000.pruning"} {
+		t.Run(name, func(t *testing.T) {
+			svc, ops, _, root := newTestService(t, fixedNow())
+			path := filepath.Join(root, "backup", "weekly", name)
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+			require.NoError(t, os.WriteFile(path, []byte("original"), 0o600))
+			_, _, err := svc.Create(t.Context())
+			require.ErrorIs(t, err, os.ErrExist)
+			require.Empty(t, ops.vacuumPaths)
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			require.Equal(t, "original", string(data))
+		})
+	}
+}
+
 func TestCreateNoPartialBackupOnAssetsFailure(t *testing.T) {
 	dir := t.TempDir()
 	ops, met := &fakeOpsRepo{}, newFakeMetricRepo()
@@ -451,12 +548,11 @@ func TestCreateNoPartialBackupOnAssetsFailure(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "assets"), 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "assets", "a.png"), []byte("png"), 0o640))
 
-	// Make copyDirInto's MkdirAll fail for sure: the target name is taken by a
-	// regular file. Use a file rather than permission bits to construct the
-	// failure, because tests may run as root and chmod cannot stop root.
+	// Fail after the first page is copied, even when running as root.
+	if err := os.Symlink("missing", filepath.Join(dir, "assets", "b.png")); err != nil {
+		t.Skip(err)
+	}
 	bdir := filepath.Join(dir, "backup", "daily")
-	require.NoError(t, os.MkdirAll(bdir, 0o750))
-	require.NoError(t, os.WriteFile(filepath.Join(bdir, "assets_20260927_100000"), []byte("x"), 0o640))
 
 	_, _, err := svc.Create(context.Background())
 	require.Error(t, err)
@@ -464,10 +560,7 @@ func TestCreateNoPartialBackupOnAssetsFailure(t *testing.T) {
 	// Key: the backup directory must not keep any artifact from this run
 	entries, rerr := os.ReadDir(bdir)
 	require.NoError(t, rerr)
-	for _, e := range entries {
-		require.NotContains(t, e.Name(), "20260927_100000",
-			"失败时残留 %s：没有 manifest 的半成品会被 List() 当成有效备份", e.Name())
-	}
+	require.Empty(t, entries)
 	require.Equal(t, 1, met.count(domain.MetricBackupFail), "失败必须记 backup_fail")
 }
 
@@ -482,7 +575,9 @@ func TestCreateNoPartialBackupOnManifestFailure(t *testing.T) {
 	// The same-named .manifest.json is taken by a directory -> WriteFile will
 	// fail with EISDIR
 	bdir := filepath.Join(dir, "backup", "daily")
-	require.NoError(t, os.MkdirAll(filepath.Join(bdir, "paperly_20260927_110000.manifest.json"), 0o750))
+	ops.onVacuum = func() {
+		require.NoError(t, os.Mkdir(filepath.Join(bdir, "paperly_20260927_110000.manifest.json"), 0o750))
+	}
 
 	_, _, err := svc.Create(context.Background())
 	require.Error(t, err)
