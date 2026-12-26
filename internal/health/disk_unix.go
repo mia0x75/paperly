@@ -12,9 +12,7 @@ type DiskUsage struct {
 // filesystemUsage reads the capacity of the filesystem containing the data
 // directory via statfs.
 //
-// Returning ok=false means the platform does not support it (see
-// disk_windows.go); the caller then degrades to "report used only" rather than
-// reporting a fabricated total.
+// Returning ok=false means capacity is unavailable.
 func filesystemUsage(dir string) (DiskUsage, bool) {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(dir, &st); err != nil {

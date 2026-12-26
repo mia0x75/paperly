@@ -11,6 +11,5 @@ type DiskUsage struct {
 //
 // Deliberately not patched in with golang.org/x/sys/windows: pulling in a
 // dependency with platform APIs just to "show free space" is not worth it
-// (KISS). On such a machine the health page degrades to "report used bytes
-// only", while the other checks work as usual.
+// (KISS). The health page reports capacity as unavailable.
 func filesystemUsage(string) (DiskUsage, bool) { return DiskUsage{}, false }

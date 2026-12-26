@@ -104,7 +104,6 @@ func newHealthy(t *testing.T) (*Service, *fakeOpsRepo, *fakeMetricRepo, *fakeCur
 		LastStatus: domain.CursorStatusCompleted, LastRunAt: &testNow,
 	}}
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "dummy.db"), make([]byte, 4096), 0o600))
 
 	svc := NewService(ops, met, cur, dir)
 	svc.nowFn = func() time.Time { return testNow }
@@ -232,10 +231,14 @@ func TestHealthMetricReadErrorDegrades(t *testing.T) {
 	require.Equal(t, StatusOK, find(r, "database").Status)
 }
 
-func TestHealthFilesystemUsage(t *testing.T) {
-	svc, _, _, _, _ := newHealthy(t)
-	c := find(svc.Check(context.Background()), "filesystem")
-	require.Contains(t, c.Value, "数据目录 4.0 KB")
+func TestHealthFilesystemIgnoresBackupTree(t *testing.T) {
+	svc, _, _, _, dir := newHealthy(t)
+	usage := DiskUsage{Total: 100 << 30, Free: 5 << 30}
+	before := svc.checkFilesystem(usage, true)
+	backup := filepath.Join(dir, "backup", "daily")
+	require.NoError(t, os.MkdirAll(backup, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(backup, "snapshot.db"), make([]byte, 4096), 0o600))
+	require.Equal(t, before, svc.checkFilesystem(usage, true))
 }
 
 func TestFilesystemWarnsOnWholeDiskUsage(t *testing.T) {
@@ -255,6 +258,8 @@ func TestFilesystemWarnsOnWholeDiskUsage(t *testing.T) {
 	require.Equal(t, StatusWarn, svc.checkFilesystem(DiskUsage{Total: 1, Free: 2}, true).Status)
 	require.Equal(t, StatusWarn, svc.checkFilesystem(DiskUsage{}, true).Status)
 	require.Equal(t, StatusOK, svc.checkFilesystem(DiskUsage{}, false).Status)
+	svc.dataDir = filepath.Join(svc.dataDir, "missing")
+	require.Equal(t, StatusWarn, svc.checkFilesystem(DiskUsage{}, false).Status)
 }
 
 func TestHumanBytes(t *testing.T) {

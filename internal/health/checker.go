@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"paperly/internal/domain"
@@ -185,22 +186,20 @@ func (s *Service) checkLastBackup(ctx context.Context) Check {
 	return ok(key, title, value, fmt.Sprintf("距今 %s", age.Round(time.Hour)))
 }
 
-// checkFilesystem check 6: data directory usage and free disk space.
+// Check disk capacity without walking all historical backup copies on each summary.
 func (s *Service) checkFilesystem(usage DiskUsage, supported bool) Check {
 	const key, title = "filesystem", "文件系统"
-	dirBytes, err := dirSize(s.dataDir)
-	if err != nil {
-		return warn(key, title, "unknown", "统计数据目录失败："+err.Error())
-	}
-	value := "数据目录 " + HumanBytes(dirBytes)
 	if !supported {
-		return ok(key, title, value, "未获取磁盘容量")
+		if _, err := os.Stat(s.dataDir); err != nil {
+			return warn(key, title, "unknown", "读取数据目录失败："+err.Error())
+		}
+		return ok(key, title, "—", "未获取磁盘容量")
 	}
 	if usage.Total == 0 || usage.Free > usage.Total {
-		return warn(key, title, value, "无法读取磁盘容量")
+		return warn(key, title, "—", "无法读取磁盘容量")
 	}
 	pct := float64(usage.Total-usage.Free) / float64(usage.Total) * 100
-	value += fmt.Sprintf("，磁盘占用 %.1f%%，剩余 %s / %s", pct, HumanBytes(int64(usage.Free)), HumanBytes(int64(usage.Total)))
+	value := fmt.Sprintf("磁盘占用 %.1f%%，剩余 %s / %s", pct, HumanBytes(int64(usage.Free)), HumanBytes(int64(usage.Total)))
 	if pct > 90 {
 		return warn(key, title, value, "磁盘占用超过 90%，请清理或扩容")
 	}
