@@ -104,7 +104,16 @@ func handleReorderPages(ctx context.Context, deps Deps, task *domain.Task) error
 			}
 		}
 	} else {
-		markerPresent := fileExists(filepath.Join(taskAbs, phase2Marker))
+		// Only a confirmed missing marker permits deleting or moving old paths.
+		markerPath := filepath.Join(taskAbs, phase2Marker)
+		marker, err := os.Lstat(markerPath)
+		if err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("check phase marker: %w", err)
+		}
+		markerPresent := err == nil
+		if markerPresent && !marker.Mode().IsRegular() {
+			return fmt.Errorf("phase marker is not a regular file: %s", markerPath)
+		}
 
 		// Phase 1: delete deleted-page files. Doing this later would make phase 3/4's
 		// "final name already exists" check mistake someone else's content for our own.
@@ -153,11 +162,11 @@ func handleReorderPages(ctx context.Context, deps Deps, task *domain.Task) error
 			return fmt.Errorf("page file missing (unstaged and empty old path): %s", item.relOld)
 		}
 
-		// Phase 2.5: marker. Only after it is written may phases 3/4 touch final names—reruns use
-		// it to decide the old path is no longer trustworthy. A write failure is retryable (the
-		// marker is still absent on rerun, so the logic matches this round).
-		if err := os.WriteFile(filepath.Join(taskAbs, phase2Marker), []byte("1"), 0o640); err != nil {
-			return fmt.Errorf("write phase marker: %w", err)
+		// Phase 2.5: record staging completion before touching final names.
+		if !markerPresent {
+			if err := os.WriteFile(markerPath, []byte("1"), 0o640); err != nil {
+				return fmt.Errorf("write phase marker: %w", err)
+			}
 		}
 
 		// Phase 3: new page staging file → final name (surviving pages' old files are all freed

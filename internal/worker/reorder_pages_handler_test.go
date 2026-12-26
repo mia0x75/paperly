@@ -196,16 +196,21 @@ func TestHandleReorderPagesDeleteAndSwap(t *testing.T) {
 	require.Zero(t, store.calls, "无新页不调 InsertIfAbsent")
 }
 
+func replacementTask(t *testing.T) *domain.Task {
+	t.Helper()
+	return writeReorderTask(t, &reorderPagesDetail{
+		ExamID: 14, TaskDir: "assets/tmp/retry", DeletePageIDs: []int64{101},
+		TempFiles:  []reorderTempFile{{Path: "assets/tmp/retry/new_0.webp", SHA256: reorderSHA("NEW")}},
+		FinalOrder: []string{"new_0"}, PageFiles: map[int64]string{101: "assets/exams/14/page_001.webp"},
+	})
+}
+
 func TestReplacementSurvivesInsertRetry(t *testing.T) {
 	deps, dir, store := reorderDeps(t)
 	paths := seedReorderFS(t, dir, 14, "A")
 	makeTaskDir(t, dir, "assets/tmp/retry")
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "assets/tmp/retry/new_0.webp"), []byte("NEW"), 0o640))
-	task := writeReorderTask(t, &reorderPagesDetail{
-		ExamID: 14, TaskDir: "assets/tmp/retry", DeletePageIDs: []int64{101},
-		TempFiles:  []reorderTempFile{{Path: "assets/tmp/retry/new_0.webp", SHA256: reorderSHA("NEW")}},
-		FinalOrder: []string{"new_0"}, PageFiles: map[int64]string{101: "assets/exams/14/page_001.webp"},
-	})
+	task := replacementTask(t)
 	store.err = os.ErrPermission
 	require.ErrorIs(t, handleReorderPages(t.Context(), deps, task), store.err)
 	store.err = nil
@@ -218,6 +223,40 @@ func TestReplacementSurvivesInsertRetry(t *testing.T) {
 	require.NoError(t, replayErr)
 	require.Len(t, store.inserted, 1)
 	require.NoDirExists(t, filepath.Join(dir, "assets/tmp/retry"))
+}
+
+func TestReorderMarkerErrorPreservesReplacement(t *testing.T) {
+	for _, scene := range []string{"permission denied", "marker is a directory"} {
+		t.Run(scene, func(t *testing.T) {
+			// The replacement already occupies the deleted page's path after phase 3.
+			deps, dir, _ := reorderDeps(t)
+			final := seedReorderFS(t, dir, 14, "NEW")[0]
+			makeTaskDir(t, dir, "assets/tmp/retry")
+			stage := filepath.Join(dir, "assets/tmp/retry")
+			marker := filepath.Join(stage, phase2Marker)
+			task := replacementTask(t)
+			if scene == "permission denied" {
+				require.NoError(t, os.WriteFile(marker, []byte("1"), 0o640))
+				require.NoError(t, os.Chmod(stage, 0o400))
+				if _, err := os.Stat(marker); err == nil {
+					require.NoError(t, os.Chmod(stage, 0o750))
+					t.Skip("directory search permissions are not enforced")
+				}
+				err := handleReorderPages(t.Context(), deps, task)
+				require.NoError(t, os.Chmod(stage, 0o750))
+				require.ErrorIs(t, err, os.ErrPermission)
+			} else {
+				require.NoError(t, os.Mkdir(marker, 0o750))
+				require.Error(t, handleReorderPages(t.Context(), deps, task))
+				require.NoError(t, os.Remove(marker))
+				require.NoError(t, os.WriteFile(marker, []byte("1"), 0o640))
+			}
+			data, err := os.ReadFile(final)
+			require.NoError(t, err)
+			require.Equal(t, "NEW", string(data))
+			require.NoError(t, handleReorderPages(t.Context(), deps, task))
+		})
+	}
 }
 
 func TestHandleReorderPagesWithNewFile(t *testing.T) {
