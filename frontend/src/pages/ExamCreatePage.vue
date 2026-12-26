@@ -4,14 +4,6 @@
       {{ error }}
     </p>
 
-    <!-- Duplicate exam: guide the user to the existing one instead of a generic error. -->
-    <div v-if="duplicateId" class="rounded-md border px-3 py-2 text-sm">
-      <p class="m-0">该试卷已存在（内容相同）。</p>
-      <Button variant="outline" size="sm" class="mt-2" @click="router.push(`${listHref}/${duplicateId}`)">
-        查看已有试卷
-      </Button>
-    </div>
-
     <!-- ═══ Metadata config ═══ -->
     <section class="bg-card text-card-foreground flex flex-col gap-4 rounded-xl border p-6 shadow-sm">
       <h2 class="text-base font-semibold tracking-tight">录入新试卷</h2>
@@ -185,7 +177,6 @@ import { FIELD_BASE } from "../lib/ui";
 import Icon from "../components/Icon.vue";
 import Select from "../components/ui/Select.vue";
 import DatePicker from "../components/ui/DatePicker.vue";
-import { ApiError } from "../api/client";
 import { examApi } from "../api/exam";
 import { subjectApi, type Subject } from "../api/subject";
 import { useKidStore } from "../stores/kid";
@@ -242,7 +233,6 @@ const images = ref<PickedImage[]>([]);
 const dragActive = ref(false);
 const uploading = ref(false);
 const error = ref("");
-const duplicateId = ref<number | null>(null);
 
 const subjects = ref<Subject[]>([]);
 
@@ -380,7 +370,6 @@ function onDrop(event: DragEvent): void {
 function addFiles(files: File[]): void {
   if (uploading.value) return;
   error.value = "";
-  duplicateId.value = null;
   if (images.value.length + files.length > MAX_EXAM_PAGES) {
     error.value = `${PAGE_LIMIT_MESSAGE}，本次未添加图片`;
     return;
@@ -423,20 +412,10 @@ function revokeAll(): void {
 onBeforeUnmount(revokeAll);
 
 // ── Submit ──────────────────────────────────────────────────
-function parseExistingId(detail: string): number | null {
-  try {
-    const v = JSON.parse(detail) as { existing_id?: number };
-    return typeof v.existing_id === "number" ? v.existing_id : null;
-  } catch {
-    return null;
-  }
-}
-
 async function submit(): Promise<void> {
   if (!canSubmit.value) return;
   uploading.value = true;
   error.value = "";
-  duplicateId.value = null;
   try {
     // Field order = page order (current image order maps to file order).
     const files = images.value.map((i) => i.file);
@@ -451,11 +430,7 @@ async function submit(): Promise<void> {
     revokeAll();
     await router.push(`${listHref.value}/${res.id}`);
   } catch (e) {
-    if (e instanceof ApiError && e.code === 40022) {
-      duplicateId.value = parseExistingId(e.detail);
-    } else {
-      error.value = e instanceof Error ? e.message : String(e);
-    }
+    error.value = e instanceof Error ? e.message : String(e);
   } finally {
     uploading.value = false;
   }

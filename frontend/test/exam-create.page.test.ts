@@ -3,7 +3,7 @@
  *
  * Covers: drag/multi-select, type validation, thumbnail ordering, auto-generated
  * title (editable), dropdown metadata, multipart multi-file fields (order = page
- * order), duplicate exam branch.
+ * order), upload failure and retry.
  */
 import { assert, assertEqual, assertIncludes, assertNotIncludes, type TestSuite } from "./assert";
 import { flush, mountPage, type MountResult } from "./mount";
@@ -358,29 +358,6 @@ const suite: TestSuite = {
       // the form field recorded in calls only holds the last same-named value; assert
       // on request URL and navigation instead.
       assert(r.navigations.includes("/exams/5"), `应跳详情，实际 ${r.navigations.join(",")}`);
-    }],
-
-    ["重复试卷引导查看已有试卷", async () => {
-      const r = await mountCreate({
-        upload: { code: 40022, message: "已存在", detail: JSON.stringify({ existing_id: 9 }) },
-      });
-      await flush();
-      setSelectAt(r.doc, 1, "2");
-      await flush();
-      setSelectAt(r.doc, 2, "9");
-      await flush();
-      setSelectAt(r.doc, 3, "3");
-      await flush();
-      await setDate(r.doc, "2026-11-10");
-      await flush();
-      dropFiles(r.doc, [makeImageFile()]);
-      await flush();
-      clickButton(r.doc, "新增");
-      await flush();
-      assertIncludes(r.text, "该试卷已存在", "重复提示");
-      clickButton(r.doc, "查看已有试卷");
-      await flush();
-      assert(r.navigations.includes("/exams/9"), `应跳已有试卷，实际 ${r.navigations.join(",")}`);
     }],
 
     ["上传失败显示错误且保留图片", async () => {
