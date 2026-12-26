@@ -385,6 +385,25 @@ func TestExamUploadRollsBackExamOnPageFailure(t *testing.T) {
 	}
 }
 
+func TestUploadIsolatesLeftoverPagesForReusedID(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(storage.PageDir(dir, 1), 0o750))
+	old := storage.PagePath(dir, 1, 2, "webp")
+	require.NoError(t, os.WriteFile(old, []byte("old page"), 0o600))
+	svc := newTestExamService(newMockPaperRepo(), dir)
+	_, id, err := svc.Upload(t.Context(), UploadExamReq{Pages: []PageFile{{Reader: bytes.NewReader(samplePNG())}}})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), id)
+	require.FileExists(t, storage.PagePath(dir, id, 1, "webp"))
+	require.NoFileExists(t, old)
+	matches, err := filepath.Glob(filepath.Join(dir, "orphan-exam-*", "1", filepath.Base(old)))
+	require.NoError(t, err)
+	require.Len(t, matches, 1)
+	data, err := os.ReadFile(matches[0])
+	require.NoError(t, err)
+	require.Equal(t, "old page", string(data))
+}
+
 func TestExamUploadRejectsNoPages(t *testing.T) {
 	svc := newTestExamService(newMockPaperRepo(), t.TempDir())
 	_, _, err := svc.Upload(context.Background(), UploadExamReq{})

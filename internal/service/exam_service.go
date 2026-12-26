@@ -96,6 +96,26 @@ func validateGradeAndExamType(grade, examType *int) error {
 	return nil
 }
 
+// A crash can leave files for an uncommitted ID. Preserve them outside the
+// asset tree and only let rollback remove a directory this upload created.
+func createExamDir(dataDir, path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return err
+	}
+	if err := os.Mkdir(path, 0o750); !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	orphan, err := os.MkdirTemp(dataDir, "orphan-exam-*")
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(path, filepath.Join(orphan, filepath.Base(path))); err != nil {
+		_ = os.Remove(orphan)
+		return fmt.Errorf("isolate existing exam directory: %w", err)
+	}
+	return os.Mkdir(path, 0o750)
+}
+
 // Upload uploads an exam: validate → stage pages and hash → INSERT exams → move
 // files → INSERT pages. The exam row and the page rows share one transaction: any
 // failure rolls the rows back and removes written files, leaving neither orphan page
@@ -170,7 +190,7 @@ func (s *ExamService) Upload(ctx context.Context, req UploadExamReq) (*domain.Ex
 		}
 		id = newID
 		path := storage.PageDir(s.dataDir, id)
-		if err := os.MkdirAll(path, 0o750); err != nil {
+		if err := createExamDir(s.dataDir, path); err != nil {
 			return fmt.Errorf("mkdir exam dir: %w", err)
 		}
 		dir = path
