@@ -73,9 +73,12 @@ func (h *AdminHandler) ListBackups(c *echo.Context) error {
 		slog.WarnContext(c.Request().Context(), "failed to read latest backup time", "error", err)
 		has = false
 		if len(items) > 0 {
-			// List returns the newest published manifest first.
-			lastAt, err = time.Parse(time.RFC3339, items[0].CreatedAt)
-			has = err == nil
+			// List returns the newest created manifest first; only trust its
+			// creation time when it parses as RFC3339.
+			parsed, parseErr := time.Parse(time.RFC3339, items[0].CreatedAt)
+			if parseErr == nil {
+				lastAt, has = parsed, true
+			}
 		}
 	}
 	result := dto.NewBackupListResponse(items, lastAt, has)

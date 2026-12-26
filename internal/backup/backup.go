@@ -348,6 +348,7 @@ func (m Manifest) retentionOrder() int64 {
 func (s *Service) applyRetention(next *Manifest) (int, error) {
 	pruned := 0
 	var failures error
+	var newestOrder int64
 	for _, t := range tierOrder {
 		dir := filepath.Join(s.backupRoot(), string(t))
 		entries, err := os.ReadDir(dir)
@@ -380,10 +381,8 @@ func (s *Service) applyRetention(next *Manifest) (int, error) {
 		sort.SliceStable(snapshots, func(i, j int) bool {
 			return snapshots[i].retentionOrder() > snapshots[j].retentionOrder()
 		})
-		if next != nil && next.DBIntegrity == "" && next.Tier == string(t) && len(snapshots) > 0 {
-			if last := snapshots[0].retentionOrder(); last >= next.retentionOrder() {
-				next.RetentionOrder = last + 1
-			}
+		if len(snapshots) > 0 && snapshots[0].retentionOrder() > newestOrder {
+			newestOrder = snapshots[0].retentionOrder()
 		}
 		keep := retentionCounts[t]
 		if len(snapshots) <= keep {
@@ -398,6 +397,11 @@ func (s *Service) applyRetention(next *Manifest) (int, error) {
 			pruned += count
 			failures = errors.Join(failures, err)
 		}
+	}
+	// Preflight: place the next snapshot after every published snapshot, across
+	// all tiers, so a clock rollback cannot make it look older than an existing copy.
+	if next != nil && next.DBIntegrity == "" && newestOrder >= next.retentionOrder() && newestOrder < math.MaxInt64-1 {
+		next.RetentionOrder = newestOrder + 1
 	}
 	return pruned, failures
 }
@@ -468,6 +472,9 @@ func readSnapshotManifest(dir, ts, name string) (Manifest, error) {
 	if json.Unmarshal(blob, &m) != nil || m.Timestamp != ts || m.DBFile != backupFilePrefix+ts+".db" ||
 		m.Tier != filepath.Base(dir) || m.DBIntegrity != "ok" || m.AssetsBytes < 0 || m.DBBytes <= 0 {
 		return m, fmt.Errorf("invalid backup manifest %s", name)
+	}
+	if _, err := time.Parse(time.RFC3339, m.CreatedAt); err != nil {
+		return m, fmt.Errorf("invalid backup manifest %s: created_at", name)
 	}
 	return m, nil
 }
@@ -542,26 +549,34 @@ func (s *Service) listVerifiedSnapshots(ctx context.Context, dir string) ([]Mani
 
 // List returns the readable snapshots across all tiers and any errors from incomplete tiers.
 func (s *Service) List() ([]Info, error) {
-	var out []Info
+	var snapshots []Manifest
 	var failures error
 	for _, t := range tierOrder {
 		dir := filepath.Join(s.backupRoot(), string(t))
-		snapshots, err := s.listVerifiedSnapshots(context.Background(), dir)
+		verified, err := s.listVerifiedSnapshots(context.Background(), dir)
 		if err != nil {
 			failures = errors.Join(failures, err)
 		}
-		for _, m := range snapshots {
-			info := Info{Timestamp: m.Timestamp, Tier: m.Tier, FileName: m.DBFile,
-				Bytes: m.DBBytes, Integrity: m.DBIntegrity, CreatedAt: m.CreatedAt}
-			if m.AssetsBytes <= math.MaxInt64-m.DBBytes {
-				info.TotalBytes = m.DBBytes + m.AssetsBytes
-			}
-			out = append(out, info)
-		}
+		snapshots = append(snapshots, verified...)
 	}
-	// Descending unified across tiers by timestamp — the parent cares about "the
-	// most recent backups", not the tier.
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Timestamp > out[j].Timestamp })
+	// Descending unified across tiers by creation order, not just wall-clock
+	// timestamps, so a clock rollback does not push the newest backup down.
+	sort.SliceStable(snapshots, func(i, j int) bool {
+		oi, oj := snapshots[i].retentionOrder(), snapshots[j].retentionOrder()
+		if oi != oj {
+			return oi > oj
+		}
+		return snapshots[i].Timestamp > snapshots[j].Timestamp
+	})
+	out := make([]Info, 0, len(snapshots))
+	for _, m := range snapshots {
+		info := Info{Timestamp: m.Timestamp, Tier: m.Tier, FileName: m.DBFile,
+			Bytes: m.DBBytes, Integrity: m.DBIntegrity, CreatedAt: m.CreatedAt}
+		if m.AssetsBytes <= math.MaxInt64-m.DBBytes {
+			info.TotalBytes = m.DBBytes + m.AssetsBytes
+		}
+		out = append(out, info)
+	}
 	return out, failures
 }
 

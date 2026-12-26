@@ -576,6 +576,50 @@ func TestRetentionKeepsNewBackupAfterClockRollback(t *testing.T) {
 	require.Contains(t, snapshots, *m)
 }
 
+func TestBackupListUsesCreationOrderAcrossTiersAfterClockRollback(t *testing.T) {
+	now := time.Date(2026, 9, 10, 3, 0, 0, 0, time.UTC)
+	svc, _, _, _ := newTestService(t, now)
+	dailyDir := filepath.Join(svc.backupRoot(), "daily")
+	weeklyDir := filepath.Join(svc.backupRoot(), "weekly")
+	require.NoError(t, os.MkdirAll(dailyDir, 0o750))
+	require.NoError(t, os.MkdirAll(weeklyDir, 0o750))
+	dailyTS := now.Add(time.Hour).Format(backupTimestampLayout)
+	weeklyTS := now.Add(2 * time.Hour).Format(backupTimestampLayout)
+	seedSnapshot(t, dailyDir, dailyTS)
+	seedSnapshot(t, weeklyDir, weeklyTS)
+
+	newest, _, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	require.Greater(t, newest.RetentionOrder, int64(0), "rollback backup must be ordered after existing copies")
+	require.Less(t, newest.Timestamp, weeklyTS, "newest creation has an older wall-clock timestamp")
+
+	items, err := svc.List()
+	require.NoError(t, err)
+	require.Len(t, items, 3)
+	require.Equal(t, newest.DBFile, items[0].FileName, "newest creation must be listed first")
+	require.Equal(t, backupFilePrefix+weeklyTS+".db", items[1].FileName)
+	require.Equal(t, backupFilePrefix+dailyTS+".db", items[2].FileName)
+}
+
+func TestBackupListRejectsInvalidCreatedAt(t *testing.T) {
+	svc, _, _, _ := newTestService(t, fixedNow())
+	dir := filepath.Join(svc.backupRoot(), "daily")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	ts := fixedNow().Format(backupTimestampLayout)
+	seedSnapshot(t, dir, ts)
+	stem := filepath.Join(dir, backupFilePrefix+ts)
+	blob, err := os.ReadFile(stem + ".manifest.json")
+	require.NoError(t, err)
+	var m Manifest
+	require.NoError(t, json.Unmarshal(blob, &m))
+	m.CreatedAt = "not-a-time"
+	require.NoError(t, new(Service).writeManifest(dir, ts, &m))
+
+	items, err := svc.List()
+	require.NoError(t, err)
+	require.Empty(t, items)
+}
+
 func TestBackupRetentionKeepsTierLimits(t *testing.T) {
 	// 2026-09-10 is Thursday -> daily tier
 	now := time.Date(2026, 9, 10, 3, 0, 0, 0, time.UTC)

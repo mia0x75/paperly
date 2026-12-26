@@ -258,6 +258,44 @@ func TestAdminListBackupsWithoutMetrics(t *testing.T) {
 	require.Equal(t, at.Local().Format("2006-01-02 15:04"), data["last_backup_at"])
 }
 
+func writeTestBackupManifest(t *testing.T, dir string, m backup.Manifest) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, m.DBFile), []byte("db"), 0o600))
+	blob, err := json.Marshal(m)
+	require.NoError(t, err)
+	stem := filepath.Join(dir, "paperly_"+m.Timestamp)
+	require.NoError(t, os.WriteFile(stem+".manifest.json", blob, 0o640))
+}
+
+func TestAdminListBackupsFallbackUsesNewestCreationOrder(t *testing.T) {
+	env := newAdminTestEnv(t)
+	env.metric.latestErr = os.ErrPermission
+	dir := filepath.Join(env.dataDir, "backup", "daily")
+	olderTS := "20260920_030000"
+	newerTS := "20260910_030000"
+	olderCreated := time.Date(2026, 9, 20, 3, 0, 0, 0, time.UTC)
+	newerCreated := time.Date(2026, 9, 10, 3, 0, 0, 0, time.UTC)
+	writeTestBackupManifest(t, dir, backup.Manifest{
+		Timestamp: olderTS, Tier: "daily", DBFile: "paperly_" + olderTS + ".db",
+		DBBytes: 2, DBIntegrity: "ok", CreatedAt: olderCreated.Format(time.RFC3339),
+	})
+	writeTestBackupManifest(t, dir, backup.Manifest{
+		RetentionOrder: olderCreated.Unix() + 1,
+		Timestamp:      newerTS, Tier: "daily", DBFile: "paperly_" + newerTS + ".db",
+		DBBytes: 2, DBIntegrity: "ok", CreatedAt: newerCreated.Format(time.RFC3339),
+	})
+
+	status, resp := doJSON(t, env.echo, http.MethodGet, "/api/admin/backups", "")
+	require.Equal(t, http.StatusOK, status)
+	data := resp["data"].(map[string]any)
+	items := data["items"].([]any)
+	require.Len(t, items, 2)
+	require.Equal(t, "paperly_"+newerTS+".db", items[0].(map[string]any)["file_name"])
+	require.Equal(t, true, data["has_backup"])
+	require.Equal(t, newerCreated.Local().Format("2006-01-02 15:04"), data["last_backup_at"])
+}
+
 func TestAdminListBackupsWarnsOnlyWhenPartial(t *testing.T) {
 	env := newAdminTestEnv(t)
 	status, result := doJSON(t, env.echo, http.MethodPost, "/api/admin/backup", "")
