@@ -10,6 +10,8 @@ import type {
   TaskListResponse,
 } from "./types";
 
+const BACKUP_TIMEOUT_MS = 10 * 60_000;
+
 /**
  * Settings page API aggregation module.
  *
@@ -83,7 +85,7 @@ export const settingsApi = {
     return apiGet<BackupList>("/admin/backups");
   },
   createBackup(): Promise<{ file_name: string; bytes: number }> {
-    return apiPost<{ file_name: string; bytes: number }>("/admin/backup");
+    return apiPost<{ file_name: string; bytes: number }>("/admin/backup", undefined, BACKUP_TIMEOUT_MS);
   },
 
   // Image settings.

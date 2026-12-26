@@ -467,6 +467,46 @@ const suite: TestSuite = {
       );
     }],
 
+    ["网关先于手动备份超时也要刷新列表", async () => {
+      const r = await storage();
+      const fetch = globalThis.fetch;
+      try {
+        (globalThis as Record<string, unknown>).fetch = async () => new Response("Timeout", { status: 504 });
+        clickButton(r.doc, "立即备份");
+      } finally {
+        globalThis.fetch = fetch;
+      }
+      await flush();
+      assertEqual(r.calls.filter(c => c.url === "/api/admin/backups").length, 2, "网关超时后刷新备份列表");
+      assertIncludes(r.text, "后台", "备份是否完成仍待核实");
+    }],
+
+    ["手动备份使用独立长超时，超时后提示并刷新快照", async () => {
+      const r = await storage();
+      const timer = globalThis.setTimeout;
+      const fetch = globalThis.fetch;
+      let timeout = 0;
+      try {
+        globalThis.setTimeout = new Proxy(timer, {
+          apply(target, self, args) {
+            timeout = args[1];
+            return Reflect.apply(target, self, [args[0], 0]);
+          },
+        });
+        (globalThis as Record<string, unknown>).fetch = (_: unknown, init: RequestInit) =>
+          new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(new Error("abort"))));
+        clickButton(r.doc, "立即备份");
+      } finally {
+        globalThis.setTimeout = timer;
+        globalThis.fetch = fetch;
+      }
+      await flush();
+      assert(timeout > 30_000, `备份超时应超过 30 秒，实际 ${timeout} ms`);
+      assertEqual(r.calls.filter(c => c.url === "/api/admin/backups").length, 2, "超时后重新获取列表");
+      assertIncludes(r.text, "后台", "告知备份可能仍在后台运行");
+      assertIncludes(r.text, "备份快照", "超时提示不应隐藏列表");
+    }],
+
     ["孩子页显示已删除项，且仅它可恢复", async () => {
       const r = await kids();
       assertIncludes(r.text, "已删除", "应显示已删除状态");

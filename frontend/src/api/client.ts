@@ -40,7 +40,7 @@ const CODE_NETWORK = 60001;
  * Frontend-only code for request timeout (no corresponding backend envelope).
  * The string name of this code is 'timeout'; kept numeric to satisfy ApiError.code.
  */
-const CODE_TIMEOUT = 60002;
+export const CODE_TIMEOUT = 60002;
 
 /** Default timeout for JSON APIs: a hung request resolves as a timeout error instead of hanging forever. */
 export const DEFAULT_TIMEOUT_MS = 30_000;

@@ -56,6 +56,7 @@
       </div>
 
       <div>
+        <p v-if="backupNotice" role="status" class="mb-2 text-sm">{{ backupNotice }}</p>
         <h3 class="text-muted-foreground mb-2 text-sm font-normal">
           备份快照（{{ backups.items.length }} 份）
         </h3>
@@ -93,6 +94,7 @@ import { useRefresh } from "../../lib/loading";
 import ErrorState from "../ErrorState.vue";
 import Icon from "../Icon.vue";
 import StatusBadge from "../StatusBadge.vue";
+import { ApiError, CODE_TIMEOUT } from "../../api/client";
 import { downloadBackup, settingsApi, type BackupList } from "../../api/settings";
 import { metricsApi } from "../../api/metrics";
 import type { MetricsSummary } from "../../api/types";
@@ -107,6 +109,7 @@ const summary = ref<MetricsSummary | null>(null);
 const backups = ref<BackupList>({ items: [], total: 0, last_backup_at: "", has_backup: false });
 const loading = ref(false);
 const backingUp = ref(false);
+const backupNotice = ref("");
 const error = ref("");
 const downloading = ref(false);
 
@@ -144,6 +147,7 @@ function humanBytes(n: number): string {
 
 async function loadAll(): Promise<void> {
   loading.value = true;
+  backupNotice.value = "";
   error.value = "";
   try {
     const [m, b] = await Promise.all([metricsApi.summary(), settingsApi.backups()]);
@@ -158,12 +162,19 @@ async function loadAll(): Promise<void> {
 
 async function createBackup(): Promise<void> {
   backingUp.value = true;
+  backupNotice.value = "";
   error.value = "";
   try {
-    await settingsApi.createBackup();
+    try {
+      await settingsApi.createBackup();
+    } catch (e) {
+      if (!(e instanceof ApiError) || (e.code !== CODE_TIMEOUT && e.code !== 504)) throw e;
+      backupNotice.value = "等待备份结果超时，备份可能仍在后台运行。请稍后刷新列表确认，避免重复备份。";
+    }
     backups.value = await settingsApi.backups();
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
+    if (backupNotice.value) backupNotice.value += "本次列表刷新失败。";
+    else error.value = e instanceof Error ? e.message : String(e);
   } finally {
     backingUp.value = false;
   }
