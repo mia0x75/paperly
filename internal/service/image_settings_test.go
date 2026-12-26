@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -41,6 +42,28 @@ func TestImageSettingsSetPersists(t *testing.T) {
 	cfg, err := config.Load()
 	require.NoError(t, err)
 	require.Equal(t, 4, cfg.Image.CompressPreset)
+}
+
+func TestImageSettingsConcurrentSet(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	t.Setenv(config.EnvConfigPath, path)
+	t.Setenv(config.EnvImageCompressPreset, "")
+	s := NewImageSettings(3, path)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range 32 {
+		wg.Go(func() {
+			<-start
+			if err := s.SetImageCompressPreset(t.Context(), i%5+1); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	cfg, err := config.Load()
+	require.NoError(t, err)
+	require.Equal(t, cfg.Image.CompressPreset, int(s.Preset()))
 }
 
 func TestImageSettingsSetRejectsBadValue(t *testing.T) {

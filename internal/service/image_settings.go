@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"sync"
 	"sync/atomic"
 
 	"paperly/internal/config"
@@ -16,6 +17,7 @@ import (
 // and reading config.json per page would turn one upload into 50 file I/Os. It is read once into memory at startup;
 // on UI change it writes to disk first and only then updates memory, keeping persisted state and runtime in sync.
 type ImageSettings struct {
+	writeMu    sync.Mutex // Serialize file replacement and publication to readers together.
 	preset     atomic.Int64
 	configPath string
 }
@@ -48,6 +50,8 @@ func (s *ImageSettings) SetImageCompressPreset(_ context.Context, preset int) er
 	if err := config.ValidateImagePreset(preset); err != nil {
 		return fmt.Errorf("%w: %v", domain.ErrInvalidInput, err)
 	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	if err := config.SaveImagePreset(s.configPath, preset); err != nil {
 		return fmt.Errorf("save image settings: %w", err)
 	}

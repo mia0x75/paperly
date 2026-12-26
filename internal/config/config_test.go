@@ -232,14 +232,25 @@ func TestSaveImagePresetPreservesOtherFields(t *testing.T) {
 	original := `{
   "addr": ":9090",
   "unknown_future_key": {"keep": true},
-  "image": {"compress_preset": 3}
+  "image": {"compress_preset": 3, "future_id": 9007199254740993}
 }`
 	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatalf("写: %v", err)
 	}
 
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := SaveImagePreset(path, 5); err != nil {
 		t.Fatalf("SaveImagePreset: %v", err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.SameFile(before, after) {
+		t.Error("配置文件被原地覆盖")
 	}
 
 	raw, err := os.ReadFile(path)
@@ -250,7 +261,7 @@ func TestSaveImagePresetPreservesOtherFields(t *testing.T) {
 	if !strings.Contains(body, ":9090") {
 		t.Errorf("addr 被抹掉了：%s", body)
 	}
-	if !strings.Contains(body, "unknown_future_key") {
+	if !strings.Contains(body, "unknown_future_key") || !strings.Contains(body, `"future_id": 9007199254740993`) {
 		t.Errorf("未知字段被抹掉了：%s", body)
 	}
 	if !strings.Contains(body, `"compress_preset": 5`) {
@@ -267,6 +278,59 @@ func TestSaveImagePresetPreservesOtherFields(t *testing.T) {
 	}
 	if cfg.Image.CompressPreset != 5 {
 		t.Errorf("回读档位 = %d, 期望 5", cfg.Image.CompressPreset)
+	}
+}
+
+func TestSaveImagePresetKeepsSymlink(t *testing.T) {
+	link := filepath.Join(t.TempDir(), "config.json")
+	target := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip(err)
+	}
+	if err := SaveImagePreset(link, 2); err == nil {
+		t.Fatal("不应覆盖悬空链接")
+	}
+	if err := os.WriteFile(target, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveImagePreset(link, 4); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.Readlink(link); err != nil || got != target {
+		t.Fatalf("链接被修改: %s, %v", got, err)
+	}
+	if cfg, _, err := loadFile(target); err != nil || cfg.Image.CompressPreset != 4 {
+		t.Fatalf("链接目标未更新: %+v, %v", cfg, err)
+	}
+}
+
+func TestSaveImagePresetRejectsBrokenConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	for _, raw := range []string{`{`, `{"image":42}`, `null`} {
+		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := SaveImagePreset(path, 4); err == nil {
+			t.Errorf("应拒绝 %s", raw)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != raw {
+			t.Fatalf("原配置被修改: %s, %v", got, err)
+		}
+	}
+}
+
+func TestReplaceConfigCleansUpAfterRenameFailure(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceConfig(path, []byte(`{}`)); err == nil {
+		t.Fatal("应拒绝替换目录")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || !entries[0].IsDir() {
+		t.Fatalf("替换失败后目录内容异常: %v, %v", entries, err)
 	}
 }
 

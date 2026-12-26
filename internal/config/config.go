@@ -274,9 +274,6 @@ func ValidateImagePreset(p int) error {
 }
 
 // SaveImagePreset writes image.compress_preset back to the config file, preserving other fields.
-//
-// map[string]any is used instead of fileConfig so keys from future versions are not erased on
-// re-serialization. An empty path returns an error.
 func SaveImagePreset(path string, preset int) error {
 	if err := ValidateImagePreset(preset); err != nil {
 		return err
@@ -285,29 +282,71 @@ func SaveImagePreset(path string, preset int) error {
 		return fmt.Errorf("no writable config file path found")
 	}
 
-	root := map[string]any{}
+	// Rename the target, keeping a configured symlink intact.
+	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		path, err = filepath.EvalSymlinks(path)
+		if err != nil {
+			return fmt.Errorf("resolve config: %w", err)
+		}
+	}
+	// Keep unknown fields, including numbers that would lose precision as float64.
+	root := map[string]json.RawMessage{}
 	if raw, err := os.ReadFile(path); err == nil {
 		if err := json.Unmarshal(raw, &root); err != nil {
 			return fmt.Errorf("parse %s: %w", path, err)
+		}
+		if root == nil {
+			return fmt.Errorf("parse %s: expected config object", path)
 		}
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
 
-	img, _ := root["image"].(map[string]any)
-	if img == nil {
-		img = map[string]any{}
+	var img map[string]json.RawMessage
+	if raw, ok := root["image"]; ok {
+		if err := json.Unmarshal(raw, &img); err != nil {
+			return fmt.Errorf("parse %s image: %w", path, err)
+		}
 	}
-	img["compress_preset"] = preset
-	root["image"] = img
+	if img == nil {
+		img = map[string]json.RawMessage{}
+	}
+	img["compress_preset"] = json.RawMessage(strconv.Itoa(preset))
+	image, err := json.Marshal(img)
+	if err != nil {
+		return fmt.Errorf("serialize image settings: %w", err)
+	}
+	root["image"] = image
 
 	out, err := json.MarshalIndent(root, "", "  ")
 	if err != nil {
 		return fmt.Errorf("serialize config: %w", err)
 	}
-	out = append(out, '\n')
-	if err := os.WriteFile(path, out, 0o600); err != nil {
+	if err := replaceConfig(path, append(out, '\n')); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
+}
+
+func replaceConfig(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".config-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := os.Remove(f.Name()); err != nil && !os.IsNotExist(err) {
+			slog.Warn("remove temporary config", "error", err)
+		}
+	}()
+	if _, err = f.Write(data); err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), path)
 }
