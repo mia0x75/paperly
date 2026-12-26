@@ -2,7 +2,7 @@
 
 面向中考备考的家庭**本地化试卷管理系统**：试卷上传归档、逐卷管理、首页统计看板、学科与知识点基础数据，全部数据留在自己的机器上。
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-blue.svg)](./LICENSE)
 
 ## 特性
 
@@ -135,4 +135,4 @@ paperly/
 
 ## 许可
 
-[GPL-3.0](./LICENSE) © Paperly contributors
+[MITNC-1.0](./LICENSE) © Paperly contributors
