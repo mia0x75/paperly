@@ -7,9 +7,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"paperly/internal/domain"
+	"paperly/internal/storage"
 )
 
-func verifyCopiedPage(root, path, digest string) error {
+func verifyCopiedPage(root string, p domain.Page) error {
+	path := p.FilePath
+	if canonical, ok := storage.CanonicalPageRel(p.ExamID, p.PageIndex, path); ok {
+		path = canonical
+	}
 	rel, ok := strings.CutPrefix(path, "assets/")
 	name, err := filepath.Localize(rel)
 	if !ok || err != nil {
@@ -24,7 +31,7 @@ func verifyCopiedPage(root, path, digest string) error {
 	if _, err := io.Copy(h, f); err != nil {
 		return fmt.Errorf("read page %s: %w", path, err)
 	}
-	if fmt.Sprintf("%x", h.Sum(nil)) != digest {
+	if fmt.Sprintf("%x", h.Sum(nil)) != p.SHA256 {
 		return fmt.Errorf("page %s: SHA-256 mismatch", path)
 	}
 	return nil

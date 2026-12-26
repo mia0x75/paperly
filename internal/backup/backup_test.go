@@ -38,7 +38,7 @@ func (f *fakeOpsRepo) VacuumInto(_ context.Context, dest string) error {
 	return os.WriteFile(dest, []byte("SQLite format 3\x00fake"), 0o600)
 }
 
-func (*fakeOpsRepo) CheckBackupPages(context.Context, string, func(string, string) error) error {
+func (*fakeOpsRepo) CheckBackupPages(context.Context, string, func(domain.Page) error) error {
 	return nil
 }
 
@@ -167,6 +167,30 @@ func TestCreateChecksSnapshotPagesBeforePublishing(t *testing.T) {
 	_, n, err := svc.Create(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
+}
+
+func TestBackupLegacyPagePath(t *testing.T) {
+	svc, _, _, root := newTestService(t, fixedNow())
+	db, err := repository.Open(t.Context(), filepath.Join(root, "main.db"))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.Close()) }()
+	svc.opsRepo = repository.NewOpsRepoSQLite(db)
+	_, err = db.Write().Exec(`INSERT INTO exams(id, uploaded_by) VALUES (1,1)`)
+	require.NoError(t, err)
+	_, err = db.Write().Exec(`INSERT INTO pages(exam_id,page_index,file_path,sha256) VALUES (1,1,?,?)`,
+		`C:\old\assets\exams\1\page_002.webp`, fmt.Sprintf("%x", sha256.Sum256([]byte("good"))))
+	require.NoError(t, err)
+	dir := filepath.Join(root, "assets", "exams", "1")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	for _, name := range []string{"page_001.webp", "page_002.webp"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("good"), 0o600))
+	}
+	_, _, err = svc.Create(t.Context())
+	require.ErrorContains(t, err, "invalid page path")
+	_, err = db.Write().Exec(`UPDATE pages SET file_path=? WHERE exam_id=1`, `C:\old\assets\exams\1\page_001.webp`)
+	require.NoError(t, err)
+	_, _, err = svc.Create(t.Context())
+	require.NoError(t, err)
 }
 
 func TestBackupLocksAssets(t *testing.T) {

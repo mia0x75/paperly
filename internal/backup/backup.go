@@ -82,7 +82,7 @@ type Info struct {
 type SnapshotStore interface {
 	VacuumInto(context.Context, string) error
 	VerifyFileIntegrity(context.Context, string) (string, error)
-	CheckBackupPages(context.Context, string, func(path, digest string) error) error
+	CheckBackupPages(context.Context, string, func(domain.Page) error) error
 }
 
 type Service struct {
@@ -173,8 +173,8 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 		return abort(fmt.Errorf("backup assets: %w", err))
 	}
 
-	err = s.opsRepo.CheckBackupPages(ctx, dbPath, func(path, digest string) error {
-		return verifyCopiedPage(assetRoot, path, digest)
+	err = s.opsRepo.CheckBackupPages(ctx, dbPath, func(p domain.Page) error {
+		return verifyCopiedPage(assetRoot, p)
 	})
 	if err != nil {
 		return abort(fmt.Errorf("verify backup pages: %w", err))

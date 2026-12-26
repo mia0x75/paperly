@@ -101,7 +101,7 @@ func openBackupFile(path string) (*sqlx.DB, error) {
 
 // CheckBackupPages reads only the frozen snapshot. Never wait for the worker
 // here: the caller holds the lock the worker needs to finish a reorder.
-func (r *OpsRepoSQLite) CheckBackupPages(ctx context.Context, path string, check func(string, string) error) error {
+func (r *OpsRepoSQLite) CheckBackupPages(ctx context.Context, path string, check func(domain.Page) error) error {
 	conn, err := openBackupFile(path)
 	if err != nil {
 		return err
@@ -115,17 +115,17 @@ func (r *OpsRepoSQLite) CheckBackupPages(ctx context.Context, path string, check
 	if unfinished {
 		return errors.New("unfinished page reorder; retry backup after reorder completes")
 	}
-	rows, err := conn.QueryContext(ctx, `SELECT file_path, sha256 FROM pages`)
+	rows, err := conn.QueryContext(ctx, `SELECT exam_id, page_index, file_path, sha256 FROM pages`)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var file, digest string
-		if err := rows.Scan(&file, &digest); err != nil {
+		var p domain.Page
+		if err := rows.Scan(&p.ExamID, &p.PageIndex, &p.FilePath, &p.SHA256); err != nil {
 			return err
 		}
-		if err := check(file, digest); err != nil {
+		if err := check(p); err != nil {
 			return err
 		}
 	}

@@ -310,11 +310,9 @@ type reorderPagesDetail struct {
 	DeletePageIDs []int64 `json:"delete_page_ids"`
 }
 
-// Legacy absolute paths contribute only their canonical exam/page suffix.
 func pageRelativePath(p *domain.Page) (string, error) {
-	path := strings.ReplaceAll(p.FilePath, `\`, "/")
-	rel := storage.PageRel(p.ExamID, p.PageIndex, pageExt(path))
-	if path != rel && !strings.HasSuffix(path, "/"+rel) {
+	rel, ok := storage.CanonicalPageRel(p.ExamID, p.PageIndex, p.FilePath)
+	if !ok {
 		return "", fmt.Errorf("%w: unexpected page %d path", domain.ErrInvalidInput, p.ID)
 	}
 	return rel, nil

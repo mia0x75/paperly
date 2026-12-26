@@ -53,6 +53,13 @@ func PageRel(examID int64, index int, ext string) string {
 	return filepath.ToSlash(PagePath("", examID, index, ext))
 }
 
+// CanonicalPageRel uses only the expected exam/page suffix of legacy absolute paths.
+func CanonicalPageRel(examID int64, index int, path string) (string, bool) {
+	path = strings.ReplaceAll(path, `\`, "/")
+	rel := PageRel(examID, index, strings.TrimPrefix(strings.ToLower(filepath.Ext(path)), "."))
+	return rel, path == rel || strings.HasSuffix(path, "/"+rel)
+}
+
 func PagePath(dataDir string, examID int64, index int, ext string) string {
 	return filepath.Join(PageDir(dataDir, examID), fmt.Sprintf("page_%03d.%s", index, ext))
 }

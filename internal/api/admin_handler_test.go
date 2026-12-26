@@ -29,7 +29,7 @@ type adminOpsRepo struct {
 func (f *adminOpsRepo) VacuumInto(_ context.Context, p string) error {
 	return os.WriteFile(p, []byte("SQLite format 3\x00"), 0o600)
 }
-func (*adminOpsRepo) CheckBackupPages(context.Context, string, func(string, string) error) error {
+func (*adminOpsRepo) CheckBackupPages(context.Context, string, func(domain.Page) error) error {
 	return nil
 }
 
