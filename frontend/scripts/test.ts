@@ -15,9 +15,10 @@
  * document / localStorage / fetch stub).
  */
 import { rm } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { vuePlugin } from "./vue-plugin";
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const OUTDIR = `${ROOT}.test-build`;
 
 const LANE_ENTRIES: Record<string, string> = {

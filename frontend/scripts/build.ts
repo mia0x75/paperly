@@ -7,9 +7,10 @@
  * `.vue` is compiled by scripts/vue-plugin.ts via the official @vue/compiler-sfc.
  */
 import { mkdir, rm, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { vuePlugin } from "./vue-plugin";
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const OUTDIR = `${ROOT}../internal/web/dist`;
 
 async function run(cmd: string[]): Promise<void> {
@@ -32,7 +33,7 @@ await writeFile(`${OUTDIR}/.gitkeep`, "");
 
 // 1. Tailwind build (scans index.html and all .vue/.ts under src).
 // Call the CLI's JS entry directly (not `bun x`) to avoid parse failures in spawn / non-TTY environments.
-const tailwindBin = new URL("../node_modules/@tailwindcss/cli/dist/index.mjs", import.meta.url).pathname;
+const tailwindBin = `${ROOT}node_modules/@tailwindcss/cli/dist/index.mjs`;
 await run([
   process.execPath,
   tailwindBin,
