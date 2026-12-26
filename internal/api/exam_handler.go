@@ -61,6 +61,8 @@ func (h *ExamHandler) RegisterRoutes(g *echo.Group) {
 // callers distinguish entities via message/detail, not via code).
 func mapExamError(c *echo.Context, err error) error {
 	switch {
+	case errors.Is(err, domain.ErrCommitRead):
+		return fail(c, CodeInternal, "已保存，但读取失败。请刷新查看，勿重复提交。", "")
 	case errors.Is(err, domain.ErrFileTooLarge):
 		return fail(c, CodeFileTooLarge, "file too large", err.Error())
 	case errors.Is(err, domain.ErrPDFNotSupported):

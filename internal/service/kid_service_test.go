@@ -20,6 +20,7 @@ type memKidRepo struct {
 	// existsScript, if non-empty, returns values in order; after it is exhausted it returns false.
 	existsScript []bool
 	insertErr    error
+	readErr      error
 }
 
 func newMemRepo() *memKidRepo {
@@ -39,11 +40,30 @@ func (m *memKidRepo) Insert(_ context.Context, s *domain.Kid) (int64, error) {
 }
 
 func (m *memKidRepo) GetByID(_ context.Context, id int64) (*domain.Kid, error) {
+	if m.readErr != nil {
+		return nil, m.readErr
+	}
 	s, ok := m.byID[id]
 	if !ok {
 		return nil, domain.ErrNotFound
 	}
 	return s, nil
+}
+
+func TestKidCreateReadAfterCommit(t *testing.T) {
+	r := newMemRepo()
+	svc := NewKidService(r, nil, nil, nil)
+	req := CreateKidReq{Name: "小明", Grade: 9}
+	r.readErr = domain.ErrNotFound
+	_, err := svc.Create(t.Context(), req)
+	require.Len(t, r.byID, 1)
+	require.ErrorIs(t, err, domain.ErrCommitRead)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	r.insertErr = domain.ErrNotFound
+	req.Name = "小红"
+	_, err = svc.Create(t.Context(), req)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	require.NotErrorIs(t, err, domain.ErrCommitRead)
 }
 
 func (m *memKidRepo) List(_ context.Context, f domain.ListKidsFilter) ([]*domain.Kid, error) {

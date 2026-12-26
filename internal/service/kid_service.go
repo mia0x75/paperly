@@ -215,7 +215,7 @@ func (s *KidService) buildNewKid(ctx context.Context, req CreateKidReq) (*domain
 func (s *KidService) buildCreateResponse(ctx context.Context, id int64) (*CreateKidResponse, error) {
 	created, err := s.repo.GetByID(ctx, id)
 	if err != nil {
-		return nil, fmt.Errorf("reload created kid: %w", err)
+		return nil, fmt.Errorf("%w: kid %d: %w", domain.ErrCommitRead, id, err)
 	}
 	return &CreateKidResponse{
 		ID:         created.ID,
@@ -279,7 +279,11 @@ func (s *KidService) saveUpdate(ctx context.Context, st *domain.Kid, check KidEd
 		}
 		return nil, fmt.Errorf("update kid: %w", err)
 	}
-	return s.Get(ctx, st.ID)
+	updated, err := s.Get(ctx, st.ID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: kid %d: %w", domain.ErrCommitRead, st.ID, err)
+	}
+	return updated, nil
 }
 
 type UpdateKidWithSubjectsReq struct {

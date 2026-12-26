@@ -386,7 +386,11 @@ func (s *ExamService) Update(ctx context.Context, id int64, req UpdateExamReq) (
 		return nil, fmt.Errorf("update exam: %w", err)
 	}
 
-	return s.Get(ctx, id)
+	updated, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("%w: exam %d: %w", domain.ErrCommitRead, id, err)
+	}
+	return updated, nil
 }
 
 // Delete soft-deletes the exam (disk files are kept; hard deletion belongs to a
@@ -423,7 +427,11 @@ func (s *ExamService) Restore(ctx context.Context, id int64) (*domain.Exam, []*d
 		}
 		return nil, nil, fmt.Errorf("restore exam: %w", err)
 	}
-	return s.GetDetail(ctx, id)
+	exam, pages, err := s.GetDetail(ctx, id)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: exam %d: %w", domain.ErrCommitRead, id, err)
+	}
+	return exam, pages, nil
 }
 
 func sha256Hex(blob []byte) string {

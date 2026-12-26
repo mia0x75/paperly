@@ -269,6 +269,8 @@ func parseNamedIDParam(c *echo.Context, name string) (int64, error) {
 
 func mapError(c *echo.Context, err error, fallbackMsg string) error {
 	switch {
+	case errors.Is(err, domain.ErrCommitRead):
+		return fail(c, CodeInternal, "已保存，但读取失败。请刷新查看，勿重复提交。", "")
 	case errors.Is(err, domain.ErrKidChanged):
 		return fail(c, CodeConflict, "学生资料、状态或科目已变更，请刷新后重新编辑", "")
 	case errors.Is(err, domain.ErrGradeChanged):

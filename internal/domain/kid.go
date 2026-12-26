@@ -42,7 +42,8 @@ const (
 // Domain errors, reused by repository/service and mapped to error codes by the api layer.
 var (
 	// ErrNotFound: the target entity does not exist.
-	ErrNotFound = errors.New("not found")
+	ErrNotFound   = errors.New("not found")
+	ErrCommitRead = errors.New("write committed but reload failed")
 	// ErrInvalidInput: invalid input (empty name, malformed PIN, ...).
 	ErrInvalidInput = errors.New("invalid input")
 	ErrGradeChanged = errors.New("kid grade changed")
