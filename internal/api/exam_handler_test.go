@@ -573,6 +573,10 @@ func TestAPIPageFileKidOwnership(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, rec.Code)
 }
 
+func (*fakePaperRepo) WithinReadTx(_ context.Context, fn func(domain.Tx) error) error {
+	return fn(nil)
+}
+
 func (m *fakePaperRepo) WithTx(tx domain.Tx) domain.ExamRepository { return m }
 
 func (m *fakePageRepo) WithTx(tx domain.Tx) domain.PageRepository { return m }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -13,6 +14,7 @@ import (
 	"sort"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -296,6 +298,60 @@ func (f failingPageInsertRepo) WithTx(domain.Tx) domain.PageRepository { return 
 
 func (failingPageInsertRepo) Insert(context.Context, *domain.Page) (int64, error) {
 	return 0, errors.New("page insert failed")
+}
+
+type reorderBeforeList struct {
+	domain.PageRepository
+	reorder func()
+}
+
+func (r reorderBeforeList) WithTx(tx domain.Tx) domain.PageRepository {
+	r.PageRepository = r.PageRepository.WithTx(tx)
+	return r
+}
+
+func (r reorderBeforeList) ListByExam(ctx context.Context, id int64) ([]*domain.Page, error) {
+	r.reorder()
+	return r.PageRepository.ListByExam(ctx, id)
+}
+
+func TestExamDetailSnapshotDuringReorder(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	db, err := repository.Open(ctx, filepath.Join(dir, "paperly.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	exams, pages := repository.NewExamRepoSQLite(db), repository.NewPageRepoSQLite(db)
+	id, err := exams.Insert(ctx, &domain.Exam{UploadedBy: 1, Status: domain.ExamStatusActive})
+	require.NoError(t, err)
+	for i, path := range []string{"a.webp", "b.webp"} {
+		_, err := pages.Insert(ctx, &domain.Page{ExamID: id, PageIndex: i + 1, FilePath: path, SHA256: path})
+		require.NoError(t, err)
+	}
+	original, err := pages.ListByExam(ctx, id)
+	require.NoError(t, err)
+	require.Len(t, original, 2)
+	// Commit through the sole writer after the status query and before the page query.
+	hook := reorderBeforeList{pages, func() {
+		_, err := pages.RebuildPages(ctx, id, original, nil, []domain.PageReorder{
+			{ID: original[1].ID, NewIndex: 1, NewFilePath: original[0].FilePath},
+			{ID: original[0].ID, NewIndex: 2, NewFilePath: original[1].FilePath},
+		}, &domain.Task{Kind: domain.TaskKindReorderPages, Status: domain.TaskStatusPending,
+			Detail: fmt.Sprintf(`{"exam_id":%d}`, id)})
+		require.NoError(t, err)
+	}}
+	svc := NewExamService(exams, hook, dir, nil).WithTxManager(db)
+	exam, got, err := svc.GetDetail(ctx, id)
+	require.NoError(t, err)
+	require.Nil(t, exam.ReorderStatus)
+	require.Equal(t, original, got)
+	exam, got, err = NewExamService(exams, pages, dir, nil).GetDetail(ctx, id)
+	require.NoError(t, err)
+	require.NotNil(t, exam.ReorderStatus)
+	require.Equal(t, domain.TaskStatusPending, *exam.ReorderStatus)
+	require.Len(t, got, 2)
+	require.Equal(t, original[1].ID, got[0].ID)
 }
 
 func TestExamUploadRollsBackExamOnPageFailure(t *testing.T) {
@@ -732,6 +788,10 @@ func TestExamGetPageFileRejectsTraversal(t *testing.T) {
 
 	_, err = svc.GetPageFile(ctx, pid)
 	require.ErrorIs(t, err, domain.ErrInvalidInput)
+}
+
+func (*mockPaperRepo) WithinReadTx(_ context.Context, fn func(domain.Tx) error) error {
+	return fn(nil)
 }
 
 func (m *mockPaperRepo) WithTx(tx domain.Tx) domain.ExamRepository { return m }

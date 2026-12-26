@@ -103,6 +103,18 @@ func NewExamRepoSQLite(db *DB) *ExamRepoSQLite {
 	return &ExamRepoSQLite{baseRepo: baseRepo{db: db}}
 }
 
+func (r *ExamRepoSQLite) WithinReadTx(ctx context.Context, fn func(domain.Tx) error) error {
+	if r.tx != nil {
+		return fn(r.tx)
+	}
+	tx, err := r.db.Read().BeginTxx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return fmt.Errorf("begin exam read transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	return fn(tx)
+}
+
 // WithTx returns a shallow copy bound to tx; its statements then run inside that
 // transaction.
 func (r *ExamRepoSQLite) WithTx(tx any) domain.ExamRepository {

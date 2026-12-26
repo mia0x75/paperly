@@ -216,7 +216,11 @@ func (s *ExamService) List(ctx context.Context, f domain.ListExamFilter) ([]*dom
 
 // Get returns the exam by id (soft-deleted ones are also reachable; List filters visibility).
 func (s *ExamService) Get(ctx context.Context, id int64) (*domain.Exam, error) {
-	p, err := s.repo.GetByID(ctx, id)
+	return getExam(ctx, s.repo, id)
+}
+
+func getExam(ctx context.Context, repo domain.ExamRepository, id int64) (*domain.Exam, error) {
+	p, err := repo.GetByID(ctx, id)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil, domain.ErrNotFound
 	}
@@ -227,13 +231,22 @@ func (s *ExamService) Get(ctx context.Context, id int64) (*domain.Exam, error) {
 }
 
 func (s *ExamService) GetDetail(ctx context.Context, id int64) (*domain.Exam, []*domain.Page, error) {
-	p, err := s.Get(ctx, id)
+	var p *domain.Exam
+	var pages []*domain.Page
+	err := s.repo.WithinReadTx(ctx, func(tx domain.Tx) error {
+		var err error
+		p, err = getExam(ctx, s.repo.WithTx(tx), id)
+		if err != nil {
+			return err
+		}
+		pages, err = s.pageRepo.WithTx(tx).ListByExam(ctx, id)
+		if err != nil {
+			return fmt.Errorf("list exam pages: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, nil, err
-	}
-	pages, err := s.pageRepo.ListByExam(ctx, id)
-	if err != nil {
-		return nil, nil, fmt.Errorf("list exam pages: %w", err)
 	}
 	return p, pages, nil
 }

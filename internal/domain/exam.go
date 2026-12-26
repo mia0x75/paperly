@@ -118,6 +118,8 @@ type ExamRepository interface {
 	// Restore revives a soft-deleted exam. Matches only status=deleted rows, otherwise
 	// affectedOrNotFound -> ErrNotFound (the service checks state first). Uses the write pool.
 	Restore(ctx context.Context, id int64) error
+	// WithinReadTx shares one snapshot across exam and page reads.
+	WithinReadTx(ctx context.Context, fn func(Tx) error) error
 	// WithTx returns a new instance bound to tx.
 	WithTx(tx Tx) ExamRepository
 }
