@@ -9,6 +9,8 @@ import { flush, mountPage, type MountResult } from "./mount";
 import { setNativeInput, setSelectAt as pickSelect } from "./controls";
 import { testWindow } from "./setup";
 import ExamViewerPage from "../src/pages/ExamViewerPage.vue";
+import SummaryEditor from "../src/components/SummaryEditor.vue";
+import { h, nextTick, ref } from "vue";
 import type { Document } from "happy-dom";
 
 const EXAM = {
@@ -134,6 +136,18 @@ function lastBody(r: MountResult, method: string): Record<string, unknown> {
 const suite: TestSuite = {
   name: "ExamViewerPage（查看 / 编辑 / 删除）",
   cases: [
+    ["追加总结期间编辑区只读，结束后可继续输入", async () => {
+      const submitting = ref(false);
+      const r = await mountPage(() => h(SummaryEditor, { submitting: submitting.value }));
+      const editable = () => r.doc.querySelector(".ProseMirror")?.getAttribute("contenteditable");
+      assertEqual(editable(), "true", "初始可编辑");
+      submitting.value = true;
+      await nextTick();
+      assertEqual(editable(), "false", "提交中只读");
+      submitting.value = false;
+      await nextTick();
+      assertEqual(editable(), "true", "提交结束可编辑");
+    }],
     ["50 页：画廊与编辑器仅加载可见缩略图，复用在途请求并释放 URL", async () => {
       const original = globalThis.IntersectionObserver;
       const visible = new Map<Element, () => void>();

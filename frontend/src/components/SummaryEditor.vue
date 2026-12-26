@@ -147,7 +147,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { EditorContent, useEditor } from "@tiptap/vue-3";
 import StarterKit from "@tiptap/starter-kit";
 import Button from "./ui/Button.vue";
@@ -196,6 +196,10 @@ const editor = useEditor({
   },
   onSelectionUpdate: refresh,
   onTransaction: refresh,
+});
+
+watch([editor, () => props.submitting], ([instance, submitting]) => {
+  instance?.setEditable(!submitting, false);
 });
 
 const canSubmit = computed(() => {
