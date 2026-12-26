@@ -132,7 +132,7 @@ func (s *SubjectService) Create(ctx context.Context, name string) (*domain.Subje
 	}
 
 	created := &domain.Subject{
-		Code: code, Name: trimmed, SortOrder: order + 1, GradeMask: domain.GradeMaskAll,
+		Code: code, Name: trimmed, SortOrder: order + 1, GradeMask: domain.MaskAll,
 	}
 	id, err := s.repo.Insert(ctx, created)
 	if err != nil {

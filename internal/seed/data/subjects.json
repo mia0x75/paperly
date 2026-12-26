@@ -45,7 +45,7 @@
     "code": "politics",
     "name": "道法",
     "sort_order": 40,
-    "mask": 30,
+    "mask": 31,
     "mandatory": 0
   },
   {
@@ -66,28 +66,28 @@
     "code": "science",
     "name": "科学",
     "sort_order": 55,
-    "mask": 24,
+    "mask": 25,
     "mandatory": 0
   },
   {
     "code": "art",
     "name": "美术",
     "sort_order": 60,
-    "mask": 24,
+    "mask": 31,
     "mandatory": 0
   },
   {
     "code": "music",
     "name": "音乐",
     "sort_order": 65,
-    "mask": 24,
+    "mask": 31,
     "mandatory": 0
   },
   {
     "code": "pe",
     "name": "体育",
     "sort_order": 70,
-    "mask": 24,
+    "mask": 31,
     "mandatory": 0
   }
 ]

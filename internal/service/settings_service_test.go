@@ -593,6 +593,8 @@ func TestSubjectServiceCreateDerivesCode(t *testing.T) {
 	require.Equal(t, "科学", created.Name, "回显必须是裁剪后的名字，不是请求原文")
 	require.NotEmpty(t, created.Code)
 	require.Equal(t, domain.SubjectSourceUser, created.Source)
+	require.Equal(t, domain.MaskAll, created.GradeMask)
+	require.Equal(t, domain.MaskAll, repo.rows[0].GradeMask)
 	require.Equal(t, 1, created.SortOrder)
 
 	// Duplicate names are rejected outright: code/name could both collide in the DB,

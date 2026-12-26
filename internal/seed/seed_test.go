@@ -40,6 +40,23 @@ func TestBuiltinFilesCoverAllSubjects(t *testing.T) {
 	}
 }
 
+func TestBuiltinSubjectMasks(t *testing.T) {
+	dir := t.TempDir()
+	_, err := EnsureSeed(dir)
+	require.NoError(t, err)
+	rows, err := LoadSubjects(t.Context(), dir)
+	require.NoError(t, err)
+	masks := make(map[string]int, len(rows))
+	for _, row := range rows {
+		masks[row.Code] = row.GradeMask
+	}
+	require.Equal(t, map[string]int{
+		"chinese": 31, "math": 31, "english": 31, "biology": 22,
+		"geography": 14, "history": 14, "politics": 31, "physics": 22,
+		"chemistry": 22, "science": 25, "art": 31, "music": 31, "pe": 31,
+	}, masks)
+}
+
 func TestEnsureSeedCopiesOnFirstRun(t *testing.T) {
 	dir := t.TempDir()
 	res, err := EnsureSeed(dir)
