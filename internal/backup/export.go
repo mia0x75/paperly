@@ -82,9 +82,16 @@ func (s *Service) resolveBackup(ctx context.Context, fileName string) (Manifest,
 
 // Only walk the selected snapshot, before the caller sends download headers.
 func (s *Service) verifyExportAssets(ctx context.Context, dir string, m Manifest) error {
+	integrity, err := s.opsRepo.VerifyFileIntegrity(ctx, filepath.Join(dir, m.DBFile))
+	if err != nil {
+		return fmt.Errorf("verify backup database %s: %w", m.DBFile, err)
+	}
+	if integrity != "ok" {
+		return fmt.Errorf("%w: %s database integrity check failed: %s", ErrBackupNotFound, m.DBFile, integrity)
+	}
 	root := filepath.Join(dir, copiedDirName("assets", m.Timestamp))
 	var total int64
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if path == root && os.IsNotExist(err) && m.AssetsBytes == 0 {
 			return nil
 		}

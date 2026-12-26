@@ -132,6 +132,23 @@ func TestRetentionProtectsActiveExports(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(dir, m.DBFile))
 }
 
+func TestStreamExportRejectsCorruptDatabase(t *testing.T) {
+	svc, ops, _, _ := newTestService(t, fixedNow())
+	m, _, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	ops.verifyResult = "*** in database main *** page 4 is damaged"
+	r, err := svc.StreamExport(t.Context(), m.DBFile)
+	if r != nil {
+		defer func() { require.NoError(t, r.Close()) }()
+	}
+	require.Nil(t, r)
+	require.ErrorIs(t, err, ErrBackupNotFound)
+	require.ErrorContains(t, err, "integrity")
+	items, listErr := svc.List()
+	require.Empty(t, items)
+	require.ErrorContains(t, listErr, "integrity")
+}
+
 func TestStreamExportRejectsMissingPage(t *testing.T) {
 	svc, _, _, root := newTestService(t, fixedNow())
 	pages := filepath.Join(root, "assets", "exam")
