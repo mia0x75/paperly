@@ -58,13 +58,15 @@ var tierOrder = []tier{tierDaily, tierWeekly, tierMonthly}
 // Manifest exists so that a restore drill need not guess "which file is for
 // which day"; it also makes cross-checking sha256 convenient.
 type Manifest struct {
-	Timestamp   string `json:"timestamp"`
-	Tier        string `json:"tier"`
-	DBFile      string `json:"db_file"`
-	DBBytes     int64  `json:"db_bytes"`
-	DBIntegrity string `json:"db_integrity"`
-	AssetsBytes int64  `json:"assets_bytes"`
-	CreatedAt   string `json:"created_at"`
+	// Only set after clock rollback. Retention must preserve creation order across restarts.
+	RetentionOrder int64  `json:"retention_order,omitempty"`
+	Timestamp      string `json:"timestamp"`
+	Tier           string `json:"tier"`
+	DBFile         string `json:"db_file"`
+	DBBytes        int64  `json:"db_bytes"`
+	DBIntegrity    string `json:"db_integrity"`
+	AssetsBytes    int64  `json:"assets_bytes"`
+	CreatedAt      string `json:"created_at"`
 }
 
 // Info is a backup list item (API view, without internal absolute paths — only
@@ -124,9 +126,6 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 	t := tierFor(now)
 
 	dir := filepath.Join(s.backupRoot(), string(t))
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return nil, 0, s.fail(ctx, fmt.Errorf("create backup dir: %w", err))
-	}
 	stem := filepath.Join(dir, backupFilePrefix+ts)
 	dbPath := stem + ".db"
 	dbName := filepath.Base(dbPath)
@@ -138,6 +137,19 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 		} else if !os.IsNotExist(err) {
 			return nil, 0, s.fail(ctx, fmt.Errorf("check backup target: %w", err))
 		}
+	}
+	// Reclaim excess copies held by past downloads before allocating disk space.
+	// Keep the full quota until the replacement has been verified and published.
+	m := &Manifest{Timestamp: ts, Tier: string(t), DBFile: dbName, CreatedAt: now.UTC().Format(time.RFC3339)}
+	reclaimed, err := s.applyRetention(m)
+	if err != nil {
+		slog.ErrorContext(ctx, "backup retention failed before vacuum", "error", err)
+	}
+	if reclaimed > 0 {
+		_ = s.metrics.Inc(ctx, "backup_pruned")
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return nil, 0, s.fail(ctx, fmt.Errorf("create backup dir: %w", err))
 	}
 	if err := s.opsRepo.VacuumInto(ctx, dbPath); err != nil {
 		return nil, 0, s.fail(ctx, err)
@@ -182,15 +194,9 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 		return abort(fmt.Errorf("verify backup pages: %w", err))
 	}
 
-	m := &Manifest{
-		Timestamp:   ts,
-		Tier:        string(t),
-		DBFile:      dbName,
-		DBBytes:     info.Size(),
-		DBIntegrity: integrity,
-		AssetsBytes: assetsBytes,
-		CreatedAt:   now.UTC().Format(time.RFC3339),
-	}
+	m.DBBytes = info.Size()
+	m.DBIntegrity = integrity
+	m.AssetsBytes = assetsBytes
 	if err := s.writeManifest(dir, ts, m); err != nil {
 		return abort(err)
 	}
@@ -204,7 +210,7 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 		slog.ErrorContext(ctx, "backup retention failed", "error", err)
 		_ = s.metrics.Inc(ctx, domain.MetricBackupFail)
 	}
-	if pruned > 0 {
+	if pruned > 0 && reclaimed == 0 {
 		_ = s.metrics.Inc(ctx, "backup_pruned")
 	}
 
@@ -219,7 +225,7 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 	// best-effort.
 	_ = s.metrics.Inc(ctx, domain.MetricBackupSuccess)
 	_ = s.metrics.SetMax(ctx, domain.MetricBackupLastAt, 1)
-	return m, pruned, nil
+	return m, reclaimed + pruned, nil
 }
 
 func (s *Service) verifyCopiedPages(ctx context.Context, dbPath, assetRoot string) error {
@@ -256,11 +262,20 @@ func (s *Service) writeManifest(dir, ts string, m *Manifest) error {
 	return nil
 }
 
+func (m Manifest) retentionOrder() int64 {
+	// Timestamps are validated on read. Legacy manifests use the filename order.
+	if m.RetentionOrder > 0 && m.RetentionOrder < math.MaxInt64 {
+		return m.RetentionOrder
+	}
+	t, _ := time.Parse(backupTimestampLayout, m.Timestamp)
+	return t.Unix()
+}
+
 // applyRetention enforces tiered retention: daily 7 / weekly 4 / monthly 12,
 // returning the number of backups pruned.
 //
-// The current backup takes one slot even if the clock moved backwards.
-func (s *Service) applyRetention(current *Manifest) (int, error) {
+// During preflight, order the next snapshot after the last published one.
+func (s *Service) applyRetention(next *Manifest) (int, error) {
 	pruned := 0
 	var failures error
 	for _, t := range tierOrder {
@@ -291,12 +306,21 @@ func (s *Service) applyRetention(current *Manifest) (int, error) {
 		if err != nil {
 			return pruned, errors.Join(failures, err)
 		}
+		sort.SliceStable(snapshots, func(i, j int) bool {
+			return snapshots[i].retentionOrder() > snapshots[j].retentionOrder()
+		})
+		if next != nil && next.DBIntegrity == "" && next.Tier == string(t) && len(snapshots) > 0 {
+			if last := snapshots[0].retentionOrder(); last >= next.retentionOrder() {
+				next.RetentionOrder = last + 1
+			}
+		}
 		keep := retentionCounts[t]
 		if len(snapshots) <= keep {
 			continue
 		}
 		for _, m := range snapshots[keep:] {
-			if current != nil && m.Tier == current.Tier && m.Timestamp == current.Timestamp {
+			// Protect the published snapshot even if preflight failed to read this tier.
+			if next != nil && m.Tier == next.Tier && m.DBFile == next.DBFile {
 				m = snapshots[keep-1]
 			}
 			count, err := s.prune(dir, m, false)

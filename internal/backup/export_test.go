@@ -39,6 +39,67 @@ func tarNames(t *testing.T, r io.ReadCloser) []string {
 	return names
 }
 
+func TestPreflightKeepsLatestBackupAfterClockRollback(t *testing.T) {
+	now := time.Date(2026, 9, 10, 3, 0, 0, 0, time.UTC)
+	svc, ops, _, root := newTestService(t, now)
+	svc.nowFn = func() time.Time { return now }
+	first, _, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	r, err := svc.StreamExport(t.Context(), first.DBFile)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, r.Close()) }()
+	for range DailyKeep - 1 {
+		now = now.Add(time.Minute)
+		_, _, err = svc.Create(t.Context())
+		require.NoError(t, err)
+	}
+	now = now.Add(-time.Hour)
+	latest, _, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	_, err = io.Copy(io.Discard, r)
+	require.NoError(t, err)
+	now = now.Add(time.Minute)
+	ops.vacuumErr = errors.New("disk full")
+	svc = NewService(ops, newFakeMetricRepo(), root)
+	svc.nowFn = func() time.Time { return now }
+	_, _, err = svc.Create(t.Context())
+	require.ErrorIs(t, err, ops.vacuumErr)
+	require.FileExists(t, filepath.Join(root, "backup", "daily", latest.DBFile))
+}
+
+func TestCreateReclaimsReleasedExportBeforeVacuum(t *testing.T) {
+	now := time.Date(2026, 9, 10, 3, 0, 0, 0, time.UTC)
+	svc, ops, _, _ := newTestService(t, now)
+	svc.nowFn = func() time.Time { return now }
+	m, _, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	r, err := svc.StreamExport(t.Context(), m.DBFile)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, r.Close()) }()
+	for range DailyKeep {
+		now = now.Add(time.Second)
+		_, n, err := svc.Create(t.Context())
+		require.NoError(t, err)
+		require.Zero(t, n)
+	}
+	_, err = io.Copy(io.Discard, r)
+	require.NoError(t, err)
+	dir := filepath.Join(svc.backupRoot(), m.Tier)
+	ops.onVacuum = func() {
+		snapshots, err := listBackupFiles(dir)
+		require.NoError(t, err)
+		if len(snapshots) > DailyKeep {
+			ops.vacuumErr = errors.New("disk full")
+		}
+		require.GreaterOrEqual(t, len(snapshots), DailyKeep)
+	}
+	now = now.Add(time.Second)
+	_, n, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	require.NoFileExists(t, filepath.Join(dir, m.DBFile))
+}
+
 func TestRetentionProtectsActiveExports(t *testing.T) {
 	now := fixedNow()
 	svc, _, _, _ := newTestService(t, now)
