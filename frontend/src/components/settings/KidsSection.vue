@@ -192,6 +192,7 @@ const error = ref("");
 const formOpen = ref(false);
 const editing = ref<KidFormValue | null>(null);
 const editingID = ref(0);
+let editRequest = 0;
 const saving = ref(false);
 const formError = ref("");
 
@@ -244,15 +245,18 @@ function kidStatusText(k: KidSummary): string {
 
 /** Register a new kid via the shared dialog. */
 function openCreate(): void {
+  editRequest++;
   createDialog.value?.open();
 }
 
 async function openEdit(id: number): Promise<void> {
-  editingID.value = id;
+  const request = ++editRequest;
   formError.value = "";
   try {
     // Load profile + subject whitelist together (saved as one atomic write).
     const [d, subs] = await Promise.all([kidApi.get(id), kidApi.subjects(id)]);
+    if (request !== editRequest) return;
+    editingID.value = id;
     editing.value = {
       name: d.name,
       grade: d.grade,
@@ -262,6 +266,7 @@ async function openEdit(id: number): Promise<void> {
     };
     formOpen.value = true;
   } catch (e) {
+    if (request !== editRequest) return;
     error.value = e instanceof Error ? e.message : String(e);
   }
 }

@@ -16,13 +16,14 @@ import { setNativeInput } from "./controls";
 import StoragePage from "../src/pages/settings/StoragePage.vue";
 import ImageSettingsPage from "../src/pages/settings/ImageSettingsPage.vue";
 import KidsAuthPage from "../src/pages/settings/KidsAuthPage.vue";
+import { kidApi } from "../src/api/kid";
 import TasksPage from "../src/pages/settings/TasksPage.vue";
 import { taskCases } from "./tasks.page.test";
 import SubjectsPage from "../src/pages/settings/SubjectsPage.vue";
 import KnowledgePointsPage from "../src/pages/settings/KnowledgePointsPage.vue";
 import SystemPage from "../src/pages/settings/SystemPage.vue";
 import type { Component } from "vue";
-import type { Document, Element as HappyElement } from "happy-dom";
+import type { Document, Element as HappyElement, HTMLInputElement } from "happy-dom";
 
 const METRICS = {
   database: { size_bytes: 15000000, size_human: "14.3 MB", last_backup_at: "2026-09-30 03:00", schema_tag: "v1.0.0" },
@@ -587,6 +588,33 @@ const suite: TestSuite = {
       const labels = Array.from(gradLi!.querySelectorAll("button")).map((b) => b.textContent ?? "");
       assert(!labels.some((t) => t.includes("删除")), "已毕业不应有删除");
       assert(!labels.some((t) => t.includes("恢复")), "已毕业不应有恢复");
+    }],
+
+    ["连续编辑时只允许最后一次请求打开表单", async () => {
+      const r = await mountPage(KidsAuthPage, {
+        path: "/kids-auth",
+        responses: {
+          "GET /api/kids/7": KIDS[0], "GET /api/kids/8": KIDS[1],
+          "GET /api/kids": KIDS, "GET /api/subjects": FORM_SUBJECTS,
+        },
+      });
+      const original = kidApi.subjects;
+      const first = Promise.withResolvers<[]>();
+      const last = Promise.withResolvers<[]>();
+      kidApi.subjects = (id) => id === 7 ? first.promise : last.promise;
+      try {
+        const edits = Array.from(r.doc.querySelectorAll("button")).filter(b => b.textContent.includes("编辑"));
+        edits[0]!.click();
+        edits[1]!.click();
+        first.resolve([]);
+        await flush();
+        assert(!r.doc.querySelector('[role="dialog"]'), "旧请求不能打开编辑弹窗");
+        last.resolve([]);
+        await flush();
+        assertEqual(r.doc.querySelector<HTMLInputElement>('[role="dialog"] input')?.value, "小红", "回显最后选择的孩子");
+      } finally {
+        kidApi.subjects = original;
+      }
     }],
 
     ["编辑弹窗：必修课锁定 + 高中切文理科自动重算学科", async () => {
