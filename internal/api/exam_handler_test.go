@@ -3,7 +3,9 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -488,7 +490,7 @@ func TestAPIPageFileServesBytes(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(pagePath), 0o750))
 	require.NoError(t, os.WriteFile(pagePath, pngDoc("page-file"), 0o600))
 	pid, err := pageRepo.Insert(context.Background(), &domain.Page{
-		ExamID: 1, PageIndex: 1, FilePath: pagePath, SHA256: "x",
+		ExamID: 1, PageIndex: 1, FilePath: pagePath, SHA256: fmt.Sprintf("%x", sha256.Sum256(pngDoc("page-file"))),
 	})
 	require.NoError(t, err)
 
@@ -534,7 +536,7 @@ func TestAPIPageFileKidOwnership(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
 		require.NoError(t, os.WriteFile(path, pngDoc("ownership"), 0o600))
 		pid, err := pageRepo.Insert(ctx, &domain.Page{
-			ExamID: examID, PageIndex: 1, FilePath: path, SHA256: "x",
+			ExamID: examID, PageIndex: 1, FilePath: path, SHA256: fmt.Sprintf("%x", sha256.Sum256(pngDoc("ownership"))),
 		})
 		require.NoError(t, err)
 		return pid

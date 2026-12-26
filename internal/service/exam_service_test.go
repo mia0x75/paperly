@@ -703,6 +703,12 @@ func TestExamGetPageFile(t *testing.T) {
 	moved, err := svc.GetPageFile(ctx, pid)
 	require.NoError(t, err)
 	require.Equal(t, res.Data, moved.Data)
+	// Another device can reorder after the viewer loaded the original detail.
+	// The file at the new position still belongs to a different page.
+	require.NoError(t, os.WriteFile(storage.PagePath(dir, id, 1, "webp"), []byte("different page"), 0o600))
+	moved, err = svc.GetPageFile(ctx, pid)
+	require.ErrorIs(t, err, domain.ErrInvalidState)
+	require.Nil(t, moved)
 
 	_, err = svc.GetPageFile(ctx, 99999)
 	require.ErrorIs(t, err, domain.ErrNotFound)

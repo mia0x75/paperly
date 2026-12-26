@@ -120,6 +120,7 @@
               class="max-h-[70vh] max-w-full object-contain"
             />
             <!-- Page image via fetch-blob-URL (see ensurePageImage); loading placeholder doesn't collapse. -->
+            <span v-else-if="imagesBlocked && !pagesOpsPending">页图暂不可用，请刷新重试</span>
             <span v-else-if="currentPage" class="text-muted-foreground animate-pulse text-sm">加载中…</span>
             <span v-else class="text-muted-foreground text-sm">无页面</span>
           </button>
@@ -148,7 +149,7 @@
               variant="outline"
               size="sm"
               class="ml-auto"
-              :disabled="pagesOpsPending || !exam"
+              :disabled="imagesBlocked || !exam"
               @click="pagesEditing = true"
             >
               编辑试卷页
@@ -414,10 +415,11 @@ const currentPage = computed(() => pages.value[pageIndex.value] ?? null);
  * `<img :src>` can't carry Authorization — direct use 401s everything. Fetch bytes
  * with fetchBlob (credentials in header), convert to a blob URL for <img>.
  *
- * URLs cache per page within this instance, revoked wholesale on unmount (no sharing,
- * no invalidation problem); re-entering refetches.
+ * File paths depend on position. A reorder invalidates even retained page IDs.
  */
 const pageURLs = reactive(new Map<number, string>());
+const imagesBlocked = ref(false);
+let imageGeneration = 0;
 /** Unmount flag: don't create a URL after destroy (created-but-unrevoked leaks). */
 let disposed = false;
 
@@ -429,17 +431,18 @@ const imageTimers = new Set<ReturnType<typeof setTimeout>>();
 
 function ensurePageImage(pageId: number): void {
   // Optimistic placeholder pages (negative id) have no file; skip, or doomed 404s spin 15 retry rounds.
-  if (pageId <= 0) return;
+  if (pageId <= 0 || disposed || imagesBlocked.value) return;
   if (pageURLs.has(pageId)) return;
+  const generation = imageGeneration;
   fetchBlob(`/pages/${pageId}/file`)
     .then((blob) => {
-      if (disposed) return;
+      if (generation !== imageGeneration) return;
       imageAttempts.delete(pageId);
       pageURLs.set(pageId, URL.createObjectURL(blob));
     })
     .catch(() => {
       // One page's failure never Errors the page: it stays loading, retries boundedly, then placeholders; re-entry resets.
-      if (disposed) return;
+      if (generation !== imageGeneration) return;
       const n = (imageAttempts.get(pageId) ?? 0) + 1;
       imageAttempts.set(pageId, n);
       if (n > IMAGE_RETRY_MAX) return;
@@ -458,8 +461,8 @@ const currentImageURL = computed(() => {
 });
 
 watch(
-  pages,
-  (list) => {
+  [pages, imagesBlocked],
+  ([list]) => {
     for (const p of list) ensurePageImage(p.id);
   },
   { immediate: true },
@@ -473,12 +476,18 @@ onUnmounted(() => {
     clearTimeout(pagesOpsTimer);
     pagesOpsTimer = null;
   }
+  invalidateImages();
+});
+
+function invalidateImages(): void {
+  imagesBlocked.value = true;
+  imageGeneration++;
   for (const timer of imageTimers) clearTimeout(timer);
   imageTimers.clear();
   imageAttempts.clear();
   for (const url of pageURLs.values()) URL.revokeObjectURL(url);
   pageURLs.clear();
-});
+}
 
 const STATUS_META: Record<number, { label: string; variant: "success" | "destructive" }> = {
   [EXAM_STATUS.ACTIVE]: { label: "正常", variant: "success" },
@@ -518,7 +527,8 @@ async function load(): Promise<void> {
   error.value = "";
   try {
     const [p, subs] = await Promise.all([examApi.get(id), subjectApi.list()]);
-    exam.value = p;
+    if (disposed) return;
+    adoptServer(p);
     subjects.value = subs;
     pageIndex.value = 0;
     form.title = p.title ?? "";
@@ -638,7 +648,7 @@ async function remove(): Promise<void> {
   error.value = "";
   try {
     await examApi.remove(id);
-    exam.value = await examApi.get(id);
+    adoptServer(await examApi.get(id));
     confirmDelete.value = false;
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -654,7 +664,7 @@ async function restore(): Promise<void> {
   restoring.value = true;
   error.value = "";
   try {
-    exam.value = await examApi.restore(id);
+    adoptServer(await examApi.restore(id));
     confirmRestore.value = false;
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
@@ -678,11 +688,30 @@ function sleepOps(ms: number): Promise<void> {
   });
 }
 
-/** adoptServer swaps data + page position only, never the edit form. */
-function adoptServer(detail: ExamDetail): void {
+function moving(detail: ExamDetail): boolean {
+  return detail.reorder_status === TASK_STATUS.pending || detail.reorder_status === TASK_STATUS.running;
+}
+
+function adoptServer(detail: ExamDetail, fromPoll = false): void {
+  if (disposed) return;
   exam.value = detail;
   if (pageIndex.value >= detail.pages.length) {
     pageIndex.value = Math.max(0, detail.pages.length - 1);
+  }
+  if (pagesOpsPending.value && !fromPoll) return;
+  if (moving(detail)) {
+    invalidateImages();
+    if (!fromPoll) {
+      pagesOpsPending.value = true;
+      pagesOpsMsg.value = "";
+      void pollPagesOps();
+    }
+  } else if (detail.reorder_status === TASK_STATUS.failed) {
+    invalidateImages();
+    pagesOpsOk.value = false;
+    pagesOpsMsg.value = "页整理失败，请检查任务后刷新";
+  } else {
+    imagesBlocked.value = false;
   }
 }
 
@@ -705,17 +734,7 @@ function applyOptimistic(payload: PageOpsPayload): void {
     }
     next.push({ id: -(idx + 1), page_index: idx + 1, sha256: "" });
   });
-  const keptIds = new Set(
-    payload.final_order.filter((entry): entry is number => typeof entry === "number"),
-  );
-  for (const p of current.pages) {
-    if (keptIds.has(p.id)) continue;
-    const url = pageURLs.get(p.id);
-    if (url !== undefined) {
-      URL.revokeObjectURL(url);
-      pageURLs.delete(p.id);
-    }
-  }
+  invalidateImages();
   exam.value = { ...current, pages: next, page_count: next.length };
   if (pageIndex.value >= next.length) pageIndex.value = Math.max(0, next.length - 1);
 }
@@ -758,11 +777,12 @@ async function savePagesOps(payload: PageOpsPayload, files: File[]): Promise<voi
       (exam.value?.pages ?? []).map((p) => p.id),
     );
     const res = await examApi.opsPages(id, payload, files);
+    if (disposed) return;
     pagesEditing.value = false;
     pagesOpsTaskId = res.task_id;
     pagesOpsPending.value = true;
     applyOptimistic(payload);
-    void pollPagesOps(payload.final_order, originalIds);
+    void pollPagesOps({ expected: payload.final_order, originalIds });
   } catch (e) {
     // On failure keep editing state (selection intact for fix-and-resubmit).
     pagesOpsOk.value = false;
@@ -773,8 +793,7 @@ async function savePagesOps(payload: PageOpsPayload, files: File[]): Promise<voi
 }
 
 async function pollPagesOps(
-  expected: readonly (number | string)[],
-  originalIds: ReadonlySet<number>,
+  local?: { expected: readonly (number | string)[]; originalIds: ReadonlySet<number> },
 ): Promise<void> {
   const me = ++pagesOpsSeq;
   for (
@@ -782,7 +801,7 @@ async function pollPagesOps(
     attempt < PAGES_OPS_MAX_ATTEMPTS && pagesOpsSeq === me && pagesOpsPending.value;
     attempt += 1
   ) {
-    if (attempt > 0) await sleepOps(PAGES_OPS_POLL_MS);
+    if (attempt > 0 || !local) await sleepOps(PAGES_OPS_POLL_MS);
     if (pagesOpsSeq !== me || !pagesOpsPending.value) return;
     let detail: ExamDetail;
     try {
@@ -791,24 +810,26 @@ async function pollPagesOps(
       continue; // Network jitter continues by tick without resetting the tick; the count keeps advancing, the 60s cap unchanged.
     }
     if (pagesOpsSeq !== me) return;
-    if (pagesOpsSettled(detail, expected, originalIds)) {
-      adoptServer(detail);
+    if (moving(detail)) continue;
+    const stopped = detail.reorder_status !== undefined && detail.reorder_status !== TASK_STATUS.done;
+    if (stopped || !local || pagesOpsSettled(detail, local.expected, local.originalIds)) {
+      adoptServer(detail, true);
       pagesOpsPending.value = false;
-      pagesOpsOk.value = true;
-      pagesOpsMsg.value = "页已更新";
+      pagesOpsOk.value = !stopped;
+      pagesOpsMsg.value = stopped ? "页整理失败或已中止，请检查任务后刷新" : "页已更新";
       return;
     }
   }
-  if (pagesOpsSeq === me && pagesOpsPending.value) await pagesOpsTimeout();
+  if (pagesOpsSeq === me && pagesOpsPending.value) await pagesOpsTimeout(me, !!local);
 }
 
 /**
  * pagesOpsTimeout — 60s without target state: query the task once for the reason,
  * always roll back (timeout ≠ failure, no direct error).
  */
-async function pagesOpsTimeout(): Promise<void> {
+async function pagesOpsTimeout(me: number, local: boolean): Promise<void> {
   let hint = "";
-  if (!isKid.value) {
+  if (local && !isKid.value) {
     // /api/tasks is requireParent: kid side would 40100-kick, so it only rolls back.
     try {
       const task = await settingsApi.task(pagesOpsTaskId);
@@ -819,11 +840,15 @@ async function pagesOpsTimeout(): Promise<void> {
   }
   let rolledBack = false;
   try {
-    adoptServer(await examApi.get(id));
+    if (me !== pagesOpsSeq) return;
+    const detail = await examApi.get(id);
+    if (me !== pagesOpsSeq) return;
+    adoptServer(detail, true);
     rolledBack = true;
   } catch {
     // Detail unreachable too: keep the optimistic view, prompt manual refresh.
   }
+  if (me !== pagesOpsSeq) return;
   pagesOpsPending.value = false;
   pagesOpsOk.value = false;
   pagesOpsMsg.value = rolledBack

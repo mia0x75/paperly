@@ -270,6 +270,10 @@ func (s *ExamService) GetPageFile(ctx context.Context, pageID int64) (*PageFileR
 		}
 		return nil, fmt.Errorf("read page file: %w", err)
 	}
+	// The DB can point to a new position before the worker swaps the files.
+	if sha256Hex(data) != page.SHA256 {
+		return nil, fmt.Errorf("%w: page content does not match its record", domain.ErrInvalidState)
+	}
 
 	ct := "application/octet-stream"
 	if ext := strings.ToLower(filepath.Ext(absFile)); ext != "" {

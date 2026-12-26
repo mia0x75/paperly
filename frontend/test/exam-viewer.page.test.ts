@@ -129,6 +129,53 @@ function lastBody(r: MountResult, method: string): Record<string, unknown> {
 const suite: TestSuite = {
   name: "ExamViewerPage（查看 / 编辑 / 删除）",
   cases: [
+    ["整理前发出的请求迟到时不能覆盖同一页的新图", async () => {
+      const mounting = mountViewer();
+      const fetch = globalThis.fetch;
+      let release!: () => void;
+      const delay = new Promise<void>((resolve) => { release = resolve; });
+      globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+        const response = await fetch(...args);
+        if (String(args[0]).endsWith("/11/file")) await delay;
+        return response;
+      }) as typeof fetch;
+      const r = await mounting.finally(() => { globalThis.fetch = fetch; });
+      assert(!r.doc.querySelector('img[alt="P1"]'), "首个请求仍在途中");
+      clickButton(r.doc, "编辑试卷页");
+      await flush();
+      clickTitle(r.doc, "下移");
+      await flush();
+      viewerResponses["/api/exams/5"] = { ...EXAM, reorder_status: 2, pages: [...EXAM.pages].reverse() };
+      clickButton(r.doc, "保存");
+      await flush();
+      const src = () => r.doc.querySelector('img[alt="P2"]')?.getAttribute("src");
+      const fresh = src();
+      release();
+      await flush();
+      assert(!!fresh, "整理完成后重取");
+      assertEqual(src(), fresh, "拒绝旧响应");
+    }],
+    ["另一设备整理中：等待完成后才读取最终页图", async () => {
+      const r = await mountViewer({ exam: { ...EXAM, reorder_status: 0 } });
+      const files = () => r.requests.filter((u) => u.endsWith("/file"));
+      assertEqual(files().length, 0, "待执行时不能缓存旧位置的文件");
+      assertIncludes(r.text, "页整理处理中", "提示等待");
+      viewerResponses["/api/exams/5"] = { ...EXAM, reorder_status: 1 };
+      await new Promise((resolve) => setTimeout(resolve, 2200));
+      assertEqual(files().length, 0, "移动文件期间不能读图");
+      viewerResponses["/api/exams/5"] = { ...EXAM, reorder_status: 2, pages: [EXAM.pages[1]], page_count: 1 };
+      await new Promise((resolve) => setTimeout(resolve, 2200));
+      assertEqual(files().join(), "/api/pages/12/file", "只加载完成后的页面");
+      assertIncludes(r.text, "第 1 / 1 页", "采用服务器页序");
+    }],
+    ["整理失败时提示并停止加载可能错位的图片", async () => {
+      const r = await mountViewer({ exam: { ...EXAM, reorder_status: 1 } });
+      viewerResponses["/api/exams/5"] = { ...EXAM, reorder_status: 3 };
+      await new Promise((resolve) => setTimeout(resolve, 2200));
+      assertIncludes(r.text, "页整理失败", "明确报告失败");
+      assertNotIncludes(r.text, "页整理处理中", "结束轮询");
+      assert(!r.requests.some((u) => u.endsWith("/file")), "失败后不能展示错图");
+    }],
     ["基本信息里归属孩子显示名字而非 #id", async () => {
       const r = await mountViewer();
       await flush();
