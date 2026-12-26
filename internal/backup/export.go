@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -63,7 +64,7 @@ func (s *Service) StreamExport(ctx context.Context, fileName string) (io.ReadClo
 }
 
 // resolveBackupDir finds fileName across the three tier directories.
-func (s *Service) resolveBackupDir(_ context.Context, fileName string) (string, error) {
+func (s *Service) resolveBackupDir(ctx context.Context, fileName string) (string, error) {
 	for _, t := range tierOrder {
 		dir := filepath.Join(s.backupRoot(), string(t))
 		names, err := listBackupFiles(dir)
@@ -72,11 +73,49 @@ func (s *Service) resolveBackupDir(_ context.Context, fileName string) (string, 
 		}
 		for _, name := range names {
 			if name == fileName {
-				return dir, nil
+				return dir, verifyExportAssets(ctx, dir, name)
 			}
 		}
 	}
 	return "", fmt.Errorf("%w: %s", ErrBackupNotFound, fileName)
+}
+
+// Only walk the selected snapshot, before the caller sends download headers.
+func verifyExportAssets(ctx context.Context, dir, name string) error {
+	stem := name[:len(name)-len(".db")]
+	blob, err := os.ReadFile(filepath.Join(dir, stem+".manifest.json"))
+	if err != nil {
+		return err
+	}
+	var m Manifest
+	if err := json.Unmarshal(blob, &m); err != nil {
+		return err
+	}
+	root := filepath.Join(dir, copiedDirName("assets", stem[len(backupFilePrefix):]))
+	var total int64
+	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if path == root && os.IsNotExist(err) && m.AssetsBytes == 0 {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if entry.Type().IsRegular() {
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			total += info.Size()
+		}
+		return ctx.Err()
+	})
+	if err != nil {
+		return err
+	}
+	if total != m.AssetsBytes {
+		return fmt.Errorf("%w: %s asset size mismatch", ErrBackupNotFound, name)
+	}
+	return nil
 }
 
 func writeExport(ctx context.Context, w io.Writer, dir, name string) error {

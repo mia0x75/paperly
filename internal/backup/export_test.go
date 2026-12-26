@@ -71,6 +71,28 @@ func TestRetentionProtectsActiveExports(t *testing.T) {
 	require.NoFileExists(t, filepath.Join(dir, m.DBFile))
 }
 
+func TestStreamExportRejectsMissingPage(t *testing.T) {
+	svc, _, _, root := newTestService(t, fixedNow())
+	pages := filepath.Join(root, "assets", "exam")
+	require.NoError(t, os.MkdirAll(pages, 0o750))
+	for _, page := range []string{"1.png", "2.png"} {
+		require.NoError(t, os.WriteFile(filepath.Join(pages, page), []byte("png"), 0o600))
+	}
+	m, _, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	r, err := svc.StreamExport(t.Context(), m.DBFile)
+	require.NoError(t, err)
+	require.Contains(t, tarNames(t, r), m.Tier+"/assets_"+m.Timestamp+"/exam/2.png")
+	missing := filepath.Join(svc.backupRoot(), m.Tier, "assets_"+m.Timestamp, "exam", "2.png")
+	require.NoError(t, os.Remove(missing))
+	r, err = svc.StreamExport(t.Context(), m.DBFile)
+	if r != nil {
+		defer func() { require.NoError(t, r.Close()) }()
+	}
+	require.ErrorIs(t, err, ErrBackupNotFound)
+	require.Nil(t, r)
+}
+
 func TestStreamExportPacksSelectedSnapshot(t *testing.T) {
 	ctx := context.Background()
 	svc, _, _, _ := newTestService(t, fixedNow())
