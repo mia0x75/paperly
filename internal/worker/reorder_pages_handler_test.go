@@ -161,6 +161,9 @@ func TestReorderMissingWorkspaceVerifiesLegacySwap(t *testing.T) {
 	makeTaskDir(t, dir, "assets/tmp/lost")
 	require.NoError(t, handleReorderPages(t.Context(), deps, task))
 	require.NoError(t, handleReorderPages(t.Context(), deps, task))
+	// Legacy cleanup could remove the marker but leave the empty directory.
+	makeTaskDir(t, dir, "assets/tmp/lost")
+	require.NoError(t, handleReorderPages(t.Context(), deps, task))
 	require.Zero(t, store.calls)
 }
 
@@ -207,9 +210,14 @@ func TestReplacementSurvivesInsertRetry(t *testing.T) {
 	require.ErrorIs(t, handleReorderPages(t.Context(), deps, task), store.err)
 	store.err = nil
 	require.NoError(t, handleReorderPages(t.Context(), deps, task))
+	makeTaskDir(t, dir, "assets/tmp/retry")
+	replayErr := handleReorderPages(t.Context(), deps, task)
 	data, err := os.ReadFile(paths[0])
 	require.NoError(t, err)
 	require.Equal(t, "NEW", string(data))
+	require.NoError(t, replayErr)
+	require.Len(t, store.inserted, 1)
+	require.NoDirExists(t, filepath.Join(dir, "assets/tmp/retry"))
 }
 
 func TestHandleReorderPagesWithNewFile(t *testing.T) {

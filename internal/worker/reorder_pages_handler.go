@@ -28,8 +28,8 @@ import (
 // Idempotency model (the key to rerun safety: once done, the "old path" may hold *someone else's*
 // file and must no longer be moved as ours):
 //   - staging directory absent → skip moves and verify final contents before accepting a replay;
-//   - directory present, no marker → phase 2 incomplete (phases 3/4 follow in order), so the old
-//     path must belong to this page;
+//   - empty directory → distinguish a fresh reorder from interrupted legacy cleanup;
+//   - nonempty directory, no marker → phase 2 incomplete;
 //   - directory present, marker present → phase 2 complete, only stage/final names are trusted and
 //     the old path is never touched.
 //
@@ -42,13 +42,10 @@ import (
 //  4. stage_{id} → final name
 //  5. InsertIfAbsent to add new page rows (final index = final_order position+1, so row and file
 //     share a position)
-//  6. Clean up task_dir
+//  6. Atomically retire task_dir before removing its contents
 //
 // Error classification: payload shape/path out of bounds → nonRetryable (a retry only repeats the
-// error); file IO failure → retryable. A phase 6 cleanup failure is non-retryable: phases 1-5 have
-// completed, the directory may be half-cleaned (marker gone), and a rerun would move "someone
-// else's files" as old ones; better to leave a junk directory than risk a wrong order. A retryable
-// failure keeps task_dir (the stage files are the resume scene).
+// error); file IO failure → retryable. A retired directory is never used for staging again.
 func handleReorderPages(ctx context.Context, deps Deps, task *domain.Task) error {
 	if deps.AssetLock != nil {
 		deps.AssetLock.Lock()
@@ -93,10 +90,12 @@ func handleReorderPages(ctx context.Context, deps Deps, task *domain.Task) error
 	}
 
 	taskAbs := filepath.Join(deps.DataDir, filepath.FromSlash(d.TaskDir))
-	if _, err := os.Stat(taskAbs); err != nil {
-		if !os.IsNotExist(err) {
-			return fmt.Errorf("check staging directory %s: %w", d.TaskDir, err)
-		}
+	entries, err := os.ReadDir(taskAbs)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("check staging directory %s: %w", d.TaskDir, err)
+	}
+	missing := os.IsNotExist(err)
+	if missing || (len(entries) == 0 && !p.canStartReorder(finalHashes)) {
 		// A completed replay has no old files outside the final name set.
 		for _, rel := range d.PageFiles {
 			old := filepath.Join(deps.DataDir, filepath.FromSlash(rel))
@@ -215,12 +214,32 @@ func handleReorderPages(ctx context.Context, deps Deps, task *domain.Task) error
 		}
 	}
 
-	// Phase 6: clean up the staging directory (stage/new/marker all live inside). A failure is
-	// non-retryable—see the header: phases 1-5 are done, so a rerun's risk outweighs leaving junk.
-	if err := os.RemoveAll(taskAbs); err != nil {
-		return nonRetryable(fmt.Errorf("clean staging directory (files already in place; may be removed manually at %s): %w", d.TaskDir, err))
+	// Phase 6: a crash during RemoveAll must never expose a markerless workspace.
+	if missing {
+		return nil
+	}
+	retired := taskAbs + ".done"
+	if err := os.Rename(taskAbs, retired); err != nil {
+		return fmt.Errorf("retire staging directory %s: %w", d.TaskDir, err)
+	}
+	if err := os.RemoveAll(retired); err != nil {
+		return nonRetryable(fmt.Errorf("clean retired staging directory %s: %w", retired, err))
 	}
 	return nil
+}
+
+// Legacy cleanup could leave an empty directory. Only start moves if every
+// source still belongs to its original page; otherwise verify the final layout.
+func (p *reorderPlan) canStartReorder(finalHashes map[string]string) bool {
+	if len(p.newFiles) != 0 {
+		return false // a fresh workspace would contain the new files
+	}
+	for _, item := range p.survivors {
+		if item.absOld != item.absFinal && verifyReorderedFile(item.absOld, finalHashes[item.absFinal]) != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func verifyReorderedFile(path, want string) error {
