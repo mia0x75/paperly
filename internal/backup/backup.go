@@ -83,6 +83,7 @@ type Info struct {
 
 type SnapshotStore interface {
 	VacuumInto(context.Context, string) error
+	FinishBackupTask(context.Context, string, int64) error
 	VerifyFileIntegrity(context.Context, string) (string, error)
 	// A nil callback checks only for unfinished page reorders.
 	CheckBackupPages(context.Context, string, func(domain.Page) error) error
@@ -119,6 +120,18 @@ func (s *Service) backupRoot() string { return filepath.Join(s.dataDir, "backup"
 // artifacts — leaving a bad file in the retention directory would eventually be
 // used as a valid backup.
 func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
+	return s.create(ctx, 0)
+}
+
+// CreateAutomatic marks only the creating task as done in the snapshot.
+func (s *Service) CreateAutomatic(ctx context.Context, taskID int64) (*Manifest, int, error) {
+	if taskID <= 0 {
+		return nil, 0, fmt.Errorf("invalid backup task id: %d", taskID)
+	}
+	return s.create(ctx, taskID)
+}
+
+func (s *Service) create(ctx context.Context, taskID int64) (*Manifest, int, error) {
 	s.AssetLock.Lock()
 	defer s.AssetLock.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -167,6 +180,11 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 	}
 	if err := s.opsRepo.VacuumInto(ctx, dbPath); err != nil {
 		return abort(err)
+	}
+	if taskID != 0 {
+		if err := s.opsRepo.FinishBackupTask(ctx, dbPath, taskID); err != nil {
+			return abort(fmt.Errorf("finish backup task in snapshot: %w", err))
+		}
 	}
 
 	// Step 2: consistency check — open the backup file independently and run a

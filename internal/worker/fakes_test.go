@@ -127,7 +127,7 @@ type fakeBackup struct {
 	calls int
 }
 
-func (f *fakeBackup) CreateBackup(_ context.Context) error {
+func (f *fakeBackup) CreateBackup(context.Context, int64) error {
 	f.calls++
 	return f.err
 }

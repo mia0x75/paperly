@@ -41,6 +41,8 @@ func (f *fakeOpsRepo) VacuumInto(_ context.Context, dest string) error {
 	return os.WriteFile(dest, []byte("SQLite format 3\x00fake"), 0o600)
 }
 
+func (*fakeOpsRepo) FinishBackupTask(context.Context, string, int64) error { return nil }
+
 func (*fakeOpsRepo) CheckBackupPages(context.Context, string, func(domain.Page) error) error {
 	return nil
 }
@@ -120,6 +122,55 @@ func newTestService(t *testing.T, now time.Time) (*Service, *fakeOpsRepo, *fakeM
 	svc := NewService(ops, met, dir)
 	svc.nowFn = func() time.Time { return now }
 	return svc, ops, met, dir
+}
+
+func TestAutomaticBackupRestoreDoesNotReplayItself(t *testing.T) {
+	ctx := t.Context()
+	svc, _, _, root := newTestService(t, fixedNow())
+	db, err := repository.Open(ctx, filepath.Join(root, "main.db"))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.Close()) }()
+	svc.opsRepo = repository.NewOpsRepoSQLite(db)
+	tasks := repository.NewTaskRepoSQLite(db)
+	backup := &domain.Task{Kind: domain.TaskKindBackup, Detail: "{}"}
+	inserted, err := tasks.InsertBackupOnce(ctx, 20260101, backup)
+	require.NoError(t, err)
+	require.True(t, inserted)
+	task, err := tasks.Claim(ctx)
+	require.NoError(t, err)
+	_, _, err = svc.CreateAutomatic(ctx, task.ID+1)
+	require.ErrorIs(t, err, domain.ErrNotFound)
+	markers, err := filepath.Glob(filepath.Join(svc.backupRoot(), "*", "*.creating"))
+	require.NoError(t, err)
+	require.Empty(t, markers)
+
+	m, _, err := svc.CreateAutomatic(ctx, task.ID)
+	require.NoError(t, err)
+	live, err := tasks.GetByID(ctx, task.ID)
+	require.NoError(t, err)
+	require.Equal(t, domain.TaskStatusRunning, live.Status)
+	path := filepath.Join(svc.backupRoot(), m.Tier, m.DBFile)
+	require.NoFileExists(t, path+"-wal")
+	require.NoFileExists(t, path+"-shm")
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	restored := filepath.Join(root, "restored.db")
+	require.NoError(t, os.WriteFile(restored, data, 0o600))
+	copyDB, err := repository.Open(ctx, restored)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, copyDB.Close()) }()
+	queue := repository.NewTaskRepoSQLite(copyDB)
+	require.NoError(t, queue.RecoverInterrupted(ctx))
+	inserted, err = queue.InsertBackupOnce(ctx, 20260102, backup)
+	require.NoError(t, err)
+	require.True(t, inserted)
+	counts, err := queue.CountByStatus(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, counts[domain.TaskStatusPending])
+	completed, err := queue.GetByID(ctx, task.ID)
+	require.NoError(t, err)
+	require.Equal(t, domain.TaskStatusDone, completed.Status)
+	require.NotNil(t, completed.FinishedAt)
 }
 
 func TestCreateChecksSnapshotPagesBeforePublishing(t *testing.T) {

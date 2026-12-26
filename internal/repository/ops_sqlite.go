@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"strings"
@@ -45,6 +46,27 @@ func (r *OpsRepoSQLite) VacuumInto(ctx context.Context, destPath string) error {
 		return fmt.Errorf("vacuum into %s: %w", destPath, err)
 	}
 	return nil
+}
+
+// FinishBackupTask updates the unpublished copy only. DELETE journaling keeps
+// the committed change in the single database file included in the archive.
+func (r *OpsRepoSQLite) FinishBackupTask(ctx context.Context, path string, taskID int64) error {
+	dsn := fmt.Sprintf("file:%s?mode=rw&_pragma=journal_mode(DELETE)", url.PathEscape(path))
+	conn, err := sqlx.Open("sqlite", dsn)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := conn.Close(); err != nil {
+			slog.WarnContext(ctx, "close backup database", "error", err)
+		}
+	}()
+	res, err := conn.ExecContext(ctx, `UPDATE tasks SET status=?, finished_at=CURRENT_TIMESTAMP
+		WHERE id=? AND kind=? AND status=?`, domain.TaskStatusDone, taskID, domain.TaskKindBackup, domain.TaskStatusRunning)
+	if err != nil {
+		return err
+	}
+	return affectedOrNotFound(res, "backup task")
 }
 
 // PRAGMA optimize (SQLite's recommended lightweight statistics update).

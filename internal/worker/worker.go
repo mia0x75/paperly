@@ -92,15 +92,17 @@ type PageStore interface {
 	InsertIfAbsent(ctx context.Context, pages []*domain.Page) (int, error)
 }
 
-// BackupRunner is the backup execution surface (adapts the multi-return backup.Service.Create).
+// BackupRunner runs a scheduled backup for the claimed task.
 type BackupRunner interface {
 	// CreateBackup runs one full backup (VACUUM INTO + integrity check + tiered retention).
-	CreateBackup(ctx context.Context) error
+	CreateBackup(ctx context.Context, taskID int64) error
 }
 
-type BackupRunnerFunc func(ctx context.Context) error
+type BackupRunnerFunc func(ctx context.Context, taskID int64) error
 
-func (f BackupRunnerFunc) CreateBackup(ctx context.Context) error { return f(ctx) }
+func (f BackupRunnerFunc) CreateBackup(ctx context.Context, taskID int64) error {
+	return f(ctx, taskID)
+}
 
 // Notifier writes the notification-center rows the Worker produces; its signatures match
 // service.MessageService, so the service can be injected directly.

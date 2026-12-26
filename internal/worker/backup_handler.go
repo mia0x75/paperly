@@ -6,8 +6,8 @@ import (
 	"paperly/internal/domain"
 )
 
-func handleBackup(ctx context.Context, deps Deps, _ *domain.Task) error {
-	return deps.Backup.CreateBackup(ctx)
+func handleBackup(ctx context.Context, deps Deps, task *domain.Task) error {
+	return deps.Backup.CreateBackup(ctx, task.ID)
 }
 
 func notifyBackup(ctx context.Context, deps Deps, task *domain.Task, result error) {

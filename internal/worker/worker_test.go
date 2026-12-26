@@ -95,7 +95,8 @@ func TestShutdownFinishesClaimedTask(t *testing.T) {
 	store := &fakeTaskStore{queue: []*domain.Task{{ID: 1, Kind: domain.TaskKindBackup}, {ID: 2, Kind: domain.TaskKindBackup}}}
 	deps := testDeps()
 	deps.Tasks, deps.Notify = store, &fakeNotifier{}
-	deps.Backup = BackupRunnerFunc(func(active context.Context) error {
+	deps.Backup = BackupRunnerFunc(func(active context.Context, taskID int64) error {
+		require.Equal(t, int64(1), taskID)
 		cancel()
 		return active.Err()
 	})

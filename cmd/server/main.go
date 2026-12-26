@@ -260,8 +260,8 @@ func main() {
 		Tasks:     taskRepo,
 		Wake:      wake.Wake(),
 		Kids:      kidRepo,
-		Backup: worker.BackupRunnerFunc(func(ctx context.Context) error {
-			_, _, err := backupSvc.Create(ctx)
+		Backup: worker.BackupRunnerFunc(func(ctx context.Context, taskID int64) error {
+			_, _, err := backupSvc.CreateAutomatic(ctx, taskID)
 			return err
 		}),
 		Notify: messageSvc,
