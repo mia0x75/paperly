@@ -142,7 +142,8 @@ export function backupSavePicker(): SavePicker | undefined {
 export async function downloadBackup(fileName: string, pick = backupSavePicker()): Promise<void> {
   const suggestedName = fileName.replace(/\.db$/, ".tar.gz");
   const file = await pick?.({ suggestedName });
-  const response = await fetchBytes(`/admin/backups/${encodeURIComponent(fileName)}/download`);
+  // The server verifies every page before sending the download headers.
+  const response = await fetchBytes(`/admin/backups/${encodeURIComponent(fileName)}/download`, BACKUP_TIMEOUT_MS);
   if (!response.body) throw new Error("备份下载内容为空");
   if (file) {
     await response.body.pipeTo(await file.createWritable());

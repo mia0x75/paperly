@@ -7,6 +7,7 @@
  */
 import { assert, assertEqual, type TestSuite } from "./assert";
 import { resetDOM } from "./setup";
+import { downloadBackup } from "../src/api/settings";
 import { apiGet, fetchBlob, fetchBytes, ApiError, BLOB_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, UPLOAD_TIMEOUT_MS } from "../src/api/client";
 
 /** fetch stub that hangs forever unless aborted (respects AbortSignal like real fetch). */
@@ -104,6 +105,28 @@ const suite: TestSuite = {
       const backup = await fetchBytes("/admin/backups/paperly_1.db/download", 20);
       await backup.arrayBuffer();
       assert(!aborted, "备份流不应被图片超时中断");
+    }],
+
+    ["下载备份允许服务器在发送响应头前校验十分钟", async () => {
+      resetDOM();
+      const timer = globalThis.setTimeout;
+      const fetch = globalThis.fetch;
+      let timeout = 0;
+      try {
+        stubHangingFetch();
+        globalThis.setTimeout = new Proxy(timer, {
+          apply(target, self, args) {
+            timeout = args[1];
+            return Reflect.apply(target, self, [args[0], 0]);
+          },
+        });
+        const err = await downloadBackup("paperly_1.db").catch((e: unknown) => e);
+        assert(err instanceof ApiError && err.code === 60002, "校验超时应可识别");
+        assertEqual(timeout, 600_000, "备份校验等待时间");
+      } finally {
+        globalThis.setTimeout = timer;
+        globalThis.fetch = fetch;
+      }
     }],
 
     ["fetchBlob 正常返回 Blob 不受影响 + 60s 默认", async () => {
