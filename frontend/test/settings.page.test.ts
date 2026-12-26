@@ -149,6 +149,35 @@ const suite: TestSuite = {
       });
       await flush();
       assertIncludes(r.text, "未压缩总大小（含图片）20.0 MB", "展示数据库和图片合计大小");
+      clickButton(r.doc, "下载");
+      await flush();
+      assert(r.calls.some(c => c.url.endsWith("/download")), "小备份直接下载");
+    }],
+
+    ["非流式下载大快照或总大小未知时，先提示复制路径并允许取消", async () => {
+      for (const total_bytes of [256 * 1024 ** 2, undefined]) {
+        const timestamp = "20260930_030000";
+        const items = [{ ...BACKUPS.items[0], timestamp, file_name: `paperly_${timestamp}.db`, total_bytes }];
+        const r = await mountPage(StoragePage, {
+          path: "/storage", responses: { ...RESPONSES, "/api/admin/backups": { ...BACKUPS, items } },
+        });
+        await flush();
+        clickButton(r.doc, "下载");
+        await flush();
+        const dialog = r.doc.querySelector('[role="dialog"]')?.textContent ?? "";
+        for (const text of ["内存", "backup/daily/", items[0]!.file_name, `paperly_${timestamp}.manifest.json`, `assets_${timestamp}/`]) {
+          assertIncludes(dialog, text, "应提示风险与完整复制方法");
+        }
+        clickButton(r.doc, "取消");
+        await flush();
+        const downloads = () => r.calls.filter(c => c.url.endsWith("/download")).length;
+        assertEqual(downloads(), 0, "取消前后都不请求归档");
+        clickButton(r.doc, "下载");
+        await flush();
+        clickButton(r.doc, "继续下载");
+        await flush();
+        assertEqual(downloads(), 1, "确认后请求一次");
+      }
     }],
 
     ["图片压缩页渲染真实数据", async () => {

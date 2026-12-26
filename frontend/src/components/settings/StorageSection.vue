@@ -77,7 +77,7 @@
             <span class="text-muted-foreground text-sm font-normal">{{ b.integrity }}</span>
             <button type="button"
               :disabled="downloading"
-              @click="download(b.file_name)"
+              @click="requestDownload(b)"
               class="text-foreground hover:bg-accent ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm transition-colors"
             >
               <Icon name="download" :size="14" />下载
@@ -86,18 +86,28 @@
         </ul>
       </div>
     </template>
+    <ConfirmDialog
+      v-if="pendingBackup"
+      :show="true"
+      title="下载可能耗尽内存"
+      :message="downloadWarning"
+      confirm-label="继续下载"
+      @cancel="pendingBackup = null"
+      @confirm="download(pendingBackup.file_name)"
+    />
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import Button from "../ui/Button.vue";
+import ConfirmDialog from "../ConfirmDialog.vue";
 import { useRefresh } from "../../lib/loading";
 import ErrorState from "../ErrorState.vue";
 import Icon from "../Icon.vue";
 import StatusBadge from "../StatusBadge.vue";
 import { ApiError, CODE_TIMEOUT } from "../../api/client";
-import { downloadBackup, settingsApi, type BackupList } from "../../api/settings";
+import { backupSavePicker, downloadBackup, settingsApi, type BackupItem, type BackupList } from "../../api/settings";
 import { metricsApi } from "../../api/metrics";
 import type { MetricsSummary } from "../../api/types";
 
@@ -114,8 +124,26 @@ const backingUp = ref(false);
 const backupNotice = ref("");
 const error = ref("");
 const downloading = ref(false);
+const pendingBackup = ref<BackupItem | null>(null);
+const downloadWarning = computed(() => {
+  const b = pendingBackup.value;
+  if (!b) return "";
+  const size = b.total_bytes == null ? "含图片的总大小未知" : `未压缩总大小为 ${humanBytes(b.total_bytes)}`;
+  return `此备份${size}。浏览器无法流式保存，需要先缓存整个压缩包，可能导致页面崩溃。` +
+    `建议取消下载，从服务器数据目录下的 backup/${b.tier}/ 一起复制 ${b.file_name}、` +
+    `${b.file_name.replace(/\.db$/, ".manifest.json")} 和整个 assets_${b.timestamp}/ 目录（如有）到安全位置。`;
+});
+
+function requestDownload(b: BackupItem): void {
+  if (!backupSavePicker() && (b.total_bytes == null || b.total_bytes >= 256 * 1024 ** 2)) {
+    pendingBackup.value = b;
+    return;
+  }
+  void download(b.file_name);
+}
 
 async function download(name: string): Promise<void> {
+  pendingBackup.value = null;
   downloading.value = true;
   error.value = "";
   try {

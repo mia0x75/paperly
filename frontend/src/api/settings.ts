@@ -132,9 +132,11 @@ type SavePicker = (options: { suggestedName: string }) => Promise<{
   createWritable(): Promise<WritableStream<Uint8Array>>;
 }>;
 
-export async function downloadBackup(fileName: string,
-  pick = (window as Window & { showSaveFilePicker?: SavePicker }).showSaveFilePicker?.bind(window),
-): Promise<void> {
+export function backupSavePicker(): SavePicker | undefined {
+  return (window as Window & { showSaveFilePicker?: SavePicker }).showSaveFilePicker?.bind(window);
+}
+
+export async function downloadBackup(fileName: string, pick = backupSavePicker()): Promise<void> {
   const suggestedName = fileName.replace(/\.db$/, ".tar.gz");
   const file = await pick?.({ suggestedName });
   const response = await fetchBytes(`/admin/backups/${encodeURIComponent(fileName)}/download`);
