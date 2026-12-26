@@ -98,9 +98,11 @@ func (s *Scheduler) runIfDue(ctx context.Context) {
 	due, err := s.due(ctx)
 	if err != nil {
 		s.log.Error("failed to read maintenance cursor", "cursor", domain.CursorTaskDailyMaintenance, "err", err)
-		return
+		if err := s.markDone(ctx, domain.CursorStatusFailed); err != nil {
+			s.log.Warn("failed to record maintenance failure", "err", err)
+		}
 	}
-	if !due {
+	if err != nil || !due {
 		if err := s.svc.enqueueBackup(ctx); err != nil {
 			s.log.Error("daily backup scheduling failed", "err", err)
 		}

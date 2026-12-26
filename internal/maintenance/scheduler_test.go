@@ -40,12 +40,16 @@ func (f *fakeCursorRepo) Upsert(_ context.Context, c *domain.MaintenanceCursor) 
 
 // countingRunner records the number of Run calls.
 type countingRunner struct {
-	onRun func()
-	runs  int
-	err   error
+	backups int
+	onRun   func()
+	runs    int
+	err     error
 }
 
-func (r *countingRunner) enqueueBackup(context.Context) error { return nil }
+func (r *countingRunner) enqueueBackup(context.Context) error {
+	r.backups++
+	return nil
+}
 
 func (r *countingRunner) Run(context.Context) error {
 	r.runs++
@@ -192,8 +196,6 @@ func TestSchedulerMarksFailedWhenRunFails(t *testing.T) {
 		"失败要回写 Failed，给体检页一个可见的失败信号")
 }
 
-// TestSchedulerCursorReadErrorStopsRun: on a cursor read failure, abandon this
-// scheduling attempt (better to miss a run than to duplicate one).
 func TestSchedulerCursorReadErrorStopsRun(t *testing.T) {
 	runner := &countingRunner{}
 	now := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
@@ -202,6 +204,9 @@ func TestSchedulerCursorReadErrorStopsRun(t *testing.T) {
 
 	s.runIfDue(context.Background())
 	require.Equal(t, 0, runner.runs)
+	require.Equal(t, 1, runner.backups)
+	require.Len(t, cursors.upserted, 1)
+	require.Equal(t, domain.CursorStatusFailed, cursors.upserted[0].LastStatus)
 }
 
 func TestSchedulerRunLoopStartsImmediately(t *testing.T) {
