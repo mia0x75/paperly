@@ -92,6 +92,7 @@ type SnapshotStore interface {
 type Service struct {
 	// AssetLock also guards worker file moves during the database and asset snapshot.
 	AssetLock sync.Mutex
+	createMu  sync.Mutex
 	exportMu  sync.Mutex
 	exports   map[string]int
 	opsRepo   SnapshotStore
@@ -132,8 +133,9 @@ func (s *Service) CreateAutomatic(ctx context.Context, taskID int64) (*Manifest,
 }
 
 func (s *Service) create(ctx context.Context, taskID int64) (*Manifest, int, error) {
-	s.AssetLock.Lock()
-	defer s.AssetLock.Unlock()
+	// Manual and scheduled runs share creation markers and retention state.
+	s.createMu.Lock()
+	defer s.createMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
 	}
@@ -146,9 +148,6 @@ func (s *Service) create(ctx context.Context, taskID int64) (*Manifest, int, err
 	dbPath := stem + ".db"
 	dbName := filepath.Base(dbPath)
 	assetRoot := filepath.Join(dir, copiedDirName("assets", ts))
-	for _, tier := range tierOrder {
-		reclaimInterrupted(ctx, filepath.Join(s.backupRoot(), string(tier)))
-	}
 	// Rollback must never remove files left by a previous run at this timestamp.
 	for _, path := range []string{dbPath, assetRoot, stem + ".manifest.json", stem + ".pruning", stem + ".creating", stem + ".manifest.tmp"} {
 		if _, err := os.Lstat(path); err == nil {
@@ -157,8 +156,15 @@ func (s *Service) create(ctx context.Context, taskID int64) (*Manifest, int, err
 			return nil, 0, s.fail(ctx, fmt.Errorf("check backup target: %w", err))
 		}
 	}
-	// Reclaim excess copies held by past downloads before allocating disk space.
-	// Keep the full quota until the replacement has been verified and published.
+	// Reclaim interrupted runs outside the asset lock: they are owned by
+	// .creating markers, not by a live writer.
+	for _, tier := range tierOrder {
+		reclaimInterrupted(ctx, filepath.Join(s.backupRoot(), string(tier)))
+	}
+	// Retention runs without the asset lock: pruning published snapshots is
+	// safe under exports (.pruning markers + exportMu), and holding the lock
+	// through two retention passes would block uploads for the whole archive
+	// walk. The .pruning marker keeps a concurrent second run out.
 	m := &Manifest{Timestamp: ts, Tier: string(t), DBFile: dbName, CreatedAt: now.UTC().Format(time.RFC3339)}
 	reclaimed, err := s.applyRetention(m)
 	if err != nil {
@@ -167,15 +173,23 @@ func (s *Service) create(ctx context.Context, taskID int64) (*Manifest, int, err
 	if reclaimed > 0 {
 		_ = s.metrics.Inc(ctx, "backup_pruned")
 	}
+	s.AssetLock.Lock()
+	if err := ctx.Err(); err != nil {
+		s.AssetLock.Unlock()
+		return nil, 0, err
+	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
+		s.AssetLock.Unlock()
 		return nil, 0, s.fail(ctx, fmt.Errorf("create backup dir: %w", err))
 	}
 	marker := stem + ".creating"
 	if err := os.WriteFile(marker, []byte(string(t)+"/"+dbName), 0o600); err != nil {
 		_ = os.Remove(marker)
+		s.AssetLock.Unlock()
 		return nil, 0, s.fail(ctx, fmt.Errorf("mark backup in progress: %w", err))
 	}
 	abort := func(cause error) (*Manifest, int, error) {
+		defer s.AssetLock.Unlock()
 		return nil, 0, s.fail(ctx, errors.Join(cause, discardBackup(dir, ts)))
 	}
 	if err := s.opsRepo.VacuumInto(ctx, dbPath); err != nil {
@@ -230,6 +244,13 @@ func (s *Service) create(ctx context.Context, taskID int64) (*Manifest, int, err
 		slog.WarnContext(ctx, "remove backup creation marker", "error", err)
 	}
 
+	// Release the asset lock before the post-publish retention walk.
+	// Pruning published snapshots is safe without the lock: exports hold
+	// .pruning markers tracked by exportMu, so a concurrent download protects
+	// itself. Holding the lock through the walk would block uploads for the
+	// entire retention scan.
+	s.AssetLock.Unlock()
+
 	pruned, err := s.applyRetention(m)
 	if err != nil {
 		// A retention failure does not affect the integrity of this backup: the
@@ -263,7 +284,7 @@ func (s *Service) verifyCopiedPages(ctx context.Context, dbPath, assetRoot strin
 	})
 }
 
-// AssetLock excludes live writers. A missing manifest alone never proves ownership.
+// createMu excludes live creators. A missing manifest alone never proves ownership.
 func reclaimInterrupted(ctx context.Context, dir string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil && !os.IsNotExist(err) {

@@ -19,6 +19,7 @@ import (
 
 // fakeOpsRepo records calls and can inject failures.
 type fakeOpsRepo struct {
+	onVerify     func(string)
 	onVacuum     func()
 	vacuumErr    error
 	verifyResult string
@@ -47,7 +48,10 @@ func (*fakeOpsRepo) CheckBackupPages(context.Context, string, func(domain.Page) 
 	return nil
 }
 
-func (f *fakeOpsRepo) VerifyFileIntegrity(context.Context, string) (string, error) {
+func (f *fakeOpsRepo) VerifyFileIntegrity(_ context.Context, path string) (string, error) {
+	if f.onVerify != nil {
+		f.onVerify(path)
+	}
 	if f.verifyErr != nil {
 		return "", f.verifyErr
 	}
@@ -314,6 +318,53 @@ func TestBackupLocksAssets(t *testing.T) {
 	_, _, err := svc.Create(t.Context())
 	require.NoError(t, err)
 	require.True(t, svc.AssetLock.TryLock())
+	svc.AssetLock.Unlock()
+}
+
+func TestBackupCreationSerializedDuringRetention(t *testing.T) {
+	svc, ops, _, _ := newTestService(t, fixedNow())
+	first, _, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	svc.nowFn = func() time.Time { return fixedNow().Add(time.Hour) }
+	checked := false
+	ops.onVerify = func(path string) {
+		if filepath.Base(path) != first.DBFile {
+			return
+		}
+		checked = true
+		require.True(t, svc.AssetLock.TryLock())
+		svc.AssetLock.Unlock()
+		require.False(t, svc.createMu.TryLock(), "retention must exclude other creators")
+	}
+	_, _, err = svc.CreateAutomatic(t.Context(), 1)
+	require.NoError(t, err)
+	require.True(t, checked)
+}
+
+func TestBackupRetentionOutsideAssetLock(t *testing.T) {
+	svc, _, _, root := newTestService(t, fixedNow())
+	db, err := repository.Open(t.Context(), filepath.Join(root, "main.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	svc.opsRepo = repository.NewOpsRepoSQLite(db)
+	// Pre-populate the weekly tier to its retention limit.
+	dir := filepath.Join(svc.backupRoot(), "weekly")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	for i := 1; i <= WeeklyKeep; i++ {
+		ts := fixedNow().Add(-time.Duration(i) * time.Hour).Format(backupTimestampLayout)
+		dbPath := filepath.Join(dir, backupFilePrefix+ts+".db")
+		_, err = db.Write().Exec(`VACUUM INTO ?`, dbPath)
+		require.NoError(t, err)
+		info, err := os.Stat(dbPath)
+		require.NoError(t, err)
+		m := Manifest{Timestamp: ts, Tier: "weekly", DBFile: backupFilePrefix + ts + ".db",
+			DBBytes: info.Size(), DBIntegrity: "ok", CreatedAt: fixedNow().Format(time.RFC3339)}
+		require.NoError(t, svc.writeManifest(dir, ts, &m))
+	}
+	_, pruned, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	require.Positive(t, pruned, "post-publish retention pruned the overflow")
+	require.True(t, svc.AssetLock.TryLock(), "lock must be free after create returns")
 	svc.AssetLock.Unlock()
 }
 
