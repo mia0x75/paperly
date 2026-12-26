@@ -105,9 +105,9 @@ func handleAdvanceGrade(ctx context.Context, deps Deps, task *domain.Task) error
 	// Grade 9 is when biology/geography wrap up; remind the parent they can hide the finished
 	// subjects so they stop appearing on the upload page and radar.
 	if rawTarget == 9 {
-		reminder := fmt.Sprintf("%s升到初三，生物 / 地理应该已结课。如需隐藏请到科目管理中设置。", kid.Name)
+		reminder := fmt.Sprintf("%s升到初三，如生物或地理已结课，请在学生列表中点击「编辑」，在「实际在读学科」中取消勾选。", kid.Name)
 		if _, nerr := deps.Notify.CreateParentNotice(ctx, domain.MessageKindGrade9Reminder,
-			"升入初三提醒", reminder, "/subjects"); nerr != nil {
+			"升入初三提醒", reminder, "/kids-auth"); nerr != nil {
 			deps.Log.Warn("grade-9 reminder write failed", "kid_id", d.KidID, "err", nerr)
 		}
 	}
