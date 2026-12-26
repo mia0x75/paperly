@@ -106,6 +106,7 @@ const suite: TestSuite = {
         "登录载荷（后端合同字段是 user_id）",
       );
       assertEqual(token(), "jwt-kid", "成功后写入孩子 token");
+      assertEqual(testWindow.localStorage.getItem("paperly.kid_id"), "7", "进入首页前已有学生资料");
       assert(r.navigations.includes("/kid"), `应跳 /kid：${r.navigations.join(" → ")}`);
     }],
 

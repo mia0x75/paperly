@@ -84,6 +84,7 @@ import Button from "../components/ui/Button.vue";
 import ErrorState from "../components/ErrorState.vue";
 import { authApi } from "../api/auth";
 import { writeKidToken } from "../lib/kidSession";
+import { useKidSessionStore } from "../stores/kidSession";
 
 /**
  * InvitePage: invite setup page (/invite/:code).
@@ -103,6 +104,7 @@ import { writeKidToken } from "../lib/kidSession";
  */
 const route = useRoute();
 const router = useRouter();
+const kidSession = useKidSessionStore();
 
 /** Invite code from route params; missing counts as invalid. */
 const code = computed(() => String(route.params.code ?? ""));
@@ -171,6 +173,7 @@ async function submit(): Promise<void> {
   try {
     const res = await authApi.inviteSetup(code.value, pin.value);
     writeKidToken(res.token);
+    kidSession.setProfile(res.kid);
     await router.replace("/kid");
   } catch (e) {
     // 400/429 copy comes from the backend message; retry allowed.

@@ -443,6 +443,15 @@ const suite: TestSuite = {
     }],
 
     // --- Kid-side routes (/kid/exams/upload, meta.audience="kid") ---
+    ["孩子直达上传页时补齐缺失档案并加载学科", async () => {
+      const r = await mountPage(ExamCreatePage, {
+        path: "/kid/exams/upload",
+        responses: { "/api/me": { id: 7, grade: 9 }, "/api/subjects": SUBJECTS },
+      });
+      await flush();
+      assert(r.requests.some(u => u.includes("subjects?kid_id=7")), "按学生取学科");
+      assertIncludes(selectText(r.doc, 1), "初三", "同步年级");
+    }],
     ["孩子端不显示归属孩子名（给自己传卷子）", async () => {
       const r = await mountPage(ExamCreatePage, {
         path: "/kid/exams/upload",

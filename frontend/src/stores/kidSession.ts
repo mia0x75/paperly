@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
+import type { MeKid } from "../api/types";
 import { readKidId, readKidName, readKidGrade, readKidTrack, saveKidId, saveKidName, saveKidGrade, saveKidTrack } from "../lib/kidSession";
 
 /**
@@ -19,25 +20,17 @@ export const useKidSessionStore = defineStore("kidSession", () => {
   const grade = ref(readKidGrade());
   const track = ref(readKidTrack());
 
-  function setKidName(next: string): void {
-    saveKidName(next);
-    name.value = next;
+  function setProfile(me: MeKid): void {
+    name.value = me.name ?? "";
+    grade.value = me.grade ?? 0;
+    track.value = me.track ?? 0;
+    // Upload watches the ID synchronously and needs the new grade immediately.
+    kidId.value = me.id ?? null;
+    saveKidName(name.value);
+    saveKidGrade(grade.value);
+    saveKidTrack(track.value);
+    saveKidId(kidId.value);
   }
 
-  function setKidId(next: number | null): void {
-    saveKidId(next);
-    kidId.value = next;
-  }
-
-  function setGrade(next: number): void {
-    saveKidGrade(next);
-    grade.value = next;
-  }
-
-  function setTrack(next: number): void {
-    saveKidTrack(next);
-    track.value = next;
-  }
-
-  return { name, kidId, grade, track, setKidName, setKidId, setGrade, setTrack };
+  return { name, kidId, grade, track, setProfile };
 });

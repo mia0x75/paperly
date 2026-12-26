@@ -73,6 +73,7 @@ import ErrorState from "../components/ErrorState.vue";
 import { authApi } from "../api/auth";
 import { ApiError } from "../api/client";
 import { writeKidToken } from "../lib/kidSession";
+import { useKidSessionStore } from "../stores/kidSession";
 import type { KidAccount } from "../api/types";
 
 /**
@@ -85,6 +86,7 @@ import type { KidAccount } from "../api/types";
  * shows "ask a parent" — no accounts means no submit button.
  */
 const router = useRouter();
+const kidSession = useKidSessionStore();
 
 const kids = ref<KidAccount[]>([]);
 const loading = ref(true);
@@ -137,6 +139,7 @@ async function submit(): Promise<void> {
   try {
     const res = await authApi.kidLogin(pickedId.value, pin.value);
     writeKidToken(res.token);
+    kidSession.setProfile(res.kid);
     await router.replace("/kid");
   } catch (e) {
     loginError.value = loginErrorText(e);

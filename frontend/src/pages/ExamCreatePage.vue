@@ -184,6 +184,7 @@ import { examApi } from "../api/exam";
 import { subjectApi, type Subject } from "../api/subject";
 import { useKidStore } from "../stores/kid";
 import { useKidSessionStore } from "../stores/kidSession";
+import { authApi } from "../api/auth";
 import { GRADE_OPTIONS } from "../lib/grade";
 import { MAX_EXAM_PAGES, PAGE_LIMIT_MESSAGE } from "../lib/examPages";
 import { EXAM_TYPE_OPTIONS, genTitle } from "../lib/examTitle";
@@ -334,10 +335,15 @@ watch([effectiveKidId, subjectRetry], async ([id], _, onCleanup) => {
   form.subjectId = 0;
   subjects.value = [];
   applyOwnerDefaults(id);
-  if (id <= 0) return;
+  if (id <= 0 && !isKidRoute.value) return;
   let current = true;
   onCleanup(() => { current = false; });
   try {
+    if (id <= 0) {
+      const me = await authApi.meKid();
+      if (current) kidSession.setProfile(me); // ID change restarts this watcher.
+      return;
+    }
     const list = await subjectApi.list(undefined, undefined, id);
     if (current) subjects.value = list ?? [];
   } catch (e) {

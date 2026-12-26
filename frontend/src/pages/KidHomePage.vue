@@ -78,10 +78,7 @@ async function reload(): Promise<void> {
     if (!current()) return;
     // Name/kid_id/grade all come from one /api/me call, stored in session so top bar /
     // list / create stay in sync.
-    kidSession.setKidName(me.name ?? "");
-    kidSession.setKidId(me.id ?? null);
-    kidSession.setGrade(me.grade ?? 0);
-    kidSession.setTrack(me.track ?? 0);
+    kidSession.setProfile(me);
     graduated.value = me.status === KID_STATUS.GRADUATED;
     const result = graduated.value ? null : await dashboardApi.kidOverview(trendDays.value);
     if (current()) dashboard.value = result;

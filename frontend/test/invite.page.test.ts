@@ -122,6 +122,7 @@ const suite: TestSuite = {
         "jwt-kid",
         "成功后写入孩子会话 token",
       );
+      assertEqual(testWindow.localStorage.getItem("paperly.kid_grade"), "9", "邀请完成即保存年级");
       assert(r.navigations.includes("/kid"), `应跳 /kid：${r.navigations.join(" → ")}`);
     }],
 
