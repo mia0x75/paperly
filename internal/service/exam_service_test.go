@@ -267,6 +267,52 @@ func TestExamUploadSuccess(t *testing.T) {
 	require.Len(t, pages[0].SHA256, 64)
 }
 
+// Commit succeeds, then the caller's context or read pool fails. The response
+// must come from the transaction so the upload is not reported as 500.
+type postCommitTxManager struct {
+	inTx bool
+}
+
+func (m *postCommitTxManager) WithinTx(_ context.Context, fn func(tx domain.Tx) error) error {
+	m.inTx = true
+	defer func() { m.inTx = false }()
+	return fn(nil)
+}
+
+type postCommitReadRepo struct {
+	*mockPaperRepo
+	tx *postCommitTxManager
+}
+
+func (r *postCommitReadRepo) WithTx(tx domain.Tx) domain.ExamRepository {
+	return &postCommitReadRepo{mockPaperRepo: r.mockPaperRepo, tx: r.tx}
+}
+
+func (r *postCommitReadRepo) GetByID(ctx context.Context, id int64) (*domain.Exam, error) {
+	if !r.tx.inTx {
+		return nil, errors.New("read pool unavailable after commit")
+	}
+	return r.mockPaperRepo.GetByID(ctx, id)
+}
+
+func TestUploadReturnsRowReadInsideTransaction(t *testing.T) {
+	ctx := context.Background()
+	txm := &postCommitTxManager{}
+	repo := &postCommitReadRepo{mockPaperRepo: newMockPaperRepo(), tx: txm}
+	dir := t.TempDir()
+	svc := NewExamService(repo, newMockPageRepo(), dir, nil).WithTxManager(txm)
+
+	img := samplePNG()
+	p, id, err := svc.Upload(ctx, UploadExamReq{
+		Pages:      []PageFile{{Reader: bytes.NewReader(img), FileName: "exam.png", FileSize: int64(len(img))}},
+		UploadedBy: domain.UploadedByParent,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, p)
+	require.Equal(t, id, p.ID)
+	require.FileExists(t, storage.PagePath(dir, id, 1, "webp"))
+}
+
 func TestExamUploadMultiPage(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()

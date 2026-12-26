@@ -196,6 +196,7 @@ func (s *ExamService) Upload(ctx context.Context, req UploadExamReq) (*domain.Ex
 		}
 	}
 	var id int64
+	var created *domain.Exam
 	var dir string // created inside the tx; swept on any failure (see below)
 	err = s.txm.WithinTx(ctx, func(tx domain.Tx) error {
 		examRepo := s.repo.WithTx(tx)
@@ -228,6 +229,10 @@ func (s *ExamService) Upload(ctx context.Context, req UploadExamReq) (*domain.Ex
 				return fmt.Errorf("insert page %d: %w", i+1, err)
 			}
 		}
+		created, err = examRepo.GetByID(ctx, id)
+		if err != nil {
+			return fmt.Errorf("reload created exam: %w", err)
+		}
 		return nil
 	})
 	if err != nil {
@@ -239,11 +244,6 @@ func (s *ExamService) Upload(ctx context.Context, req UploadExamReq) (*domain.Ex
 		return nil, 0, err
 	}
 
-	// 4. Reload
-	created, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return nil, id, fmt.Errorf("reload created exam: %w", err)
-	}
 	return created, id, nil
 }
 
