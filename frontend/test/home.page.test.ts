@@ -13,6 +13,8 @@ import { assert, assertEqual, assertIncludes, assertNotIncludes, type TestSuite 
 import { flush, mountPage } from "./mount";
 import { clickButton } from "./controls";
 import HomePage from "../src/pages/HomePage.vue";
+import { useKidStore } from "../src/stores/kid";
+import { kidApi } from "../src/api/kid";
 
 /**
  * Response data shaped like the backend GET /api/dashboard (single-scope counts).
@@ -178,6 +180,34 @@ const PERSISTENCE = {
 const suite: TestSuite = {
   name: "HomePage（家长 Dashboard）",
   cases: [
+    ["显式刷新后旧列表、旧错误都不能覆盖最新选择", async () => {
+      await mountPage(HomePage, { responses: responses() });
+      const store = useKidStore();
+      const original = kidApi.list;
+      const old = Promise.withResolvers<[]>();
+      const failed = Promise.withResolvers<never>();
+      const latest = Promise.withResolvers<Awaited<ReturnType<typeof original>>>();
+      const requests = [old, failed, latest];
+      kidApi.list = () => requests.shift()!.promise;
+      try {
+        const first = store.fetchList();
+        const second = store.fetchList();
+        const third = store.fetchList();
+        failed.reject(new Error("过期错误"));
+        await second;
+        const loading = store.loading;
+        latest.resolve(store.list);
+        await third;
+        old.resolve([]);
+        await first;
+        assertEqual(store.selectedId, 7, "保留最新学生");
+        assertEqual(store.list.length, 1, "保留最新列表");
+        assertEqual(store.error, "", "忽略旧错误");
+        assert(loading && !store.loading, "仅最后一次请求可结束加载");
+      } finally {
+        kidApi.list = original;
+      }
+    }],
     ["本月新增卡用本月数 + 环比，而非总数", async () => {
       const r = await mountPage(HomePage, { responses: responses() });
       assertIncludes(r.text, "本月新增试卷", "卡2 标题");

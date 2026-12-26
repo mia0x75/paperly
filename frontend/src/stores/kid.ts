@@ -43,21 +43,26 @@ export const useKidStore = defineStore("kids", () => {
     }
   }
 
+  let generation = 0;
   async function fetchList(): Promise<void> {
+    const request = ++generation;
     loading.value = true;
     error.value = "";
     try {
       // Fall back to []: /api/kids is contractually an array, but if null/missing fields leak
       // through, the next line's list.value.some would throw and blank the whole page — an empty
       // array is semantically equivalent and cannot explode.
-      list.value = (await kidApi.list()) ?? [];
+      const kids = await kidApi.list();
+      if (request !== generation) return;
+      list.value = kids ?? [];
       if (!list.value.some((s) => s.id === selectedId.value && s.status === KID_STATUS.ACTIVE)) {
         select(list.value.find((s) => s.status === KID_STATUS.ACTIVE)?.id ?? null);
       }
     } catch (e) {
+      if (request !== generation) return;
       error.value = e instanceof Error ? e.message : String(e);
     } finally {
-      loading.value = false;
+      if (request === generation) loading.value = false;
     }
   }
 
