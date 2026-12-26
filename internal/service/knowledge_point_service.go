@@ -67,8 +67,12 @@ func (s *KnowledgePointService) Update(ctx context.Context, subjectID, id int64,
 	if err != nil {
 		return err
 	}
-	if _, err := s.kp.UpdateName(ctx, id, trimmed); err != nil {
+	n, err := s.kp.UpdateName(ctx, id, trimmed)
+	if err != nil {
 		return fmt.Errorf("update knowledge point: %w", err)
+	}
+	if n == 0 {
+		return domain.ErrNotFound
 	}
 	return nil
 }
@@ -78,8 +82,12 @@ func (s *KnowledgePointService) Delete(ctx context.Context, subjectID, id int64)
 	if err := s.assertOwned(ctx, subjectID, id); err != nil {
 		return err
 	}
-	if _, err := s.kp.Delete(ctx, id); err != nil {
+	n, err := s.kp.Delete(ctx, id)
+	if err != nil {
 		return fmt.Errorf("delete knowledge point: %w", err)
+	}
+	if n == 0 {
+		return domain.ErrNotFound
 	}
 	return nil
 }

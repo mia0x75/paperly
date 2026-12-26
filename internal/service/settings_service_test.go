@@ -511,6 +511,23 @@ func TestKnowledgePointServiceChecksSubjectOwnership(t *testing.T) {
 	require.Len(t, kpRepo.rows, 2, "越权删除不得生效")
 }
 
+type staleKPRepo struct{ fakeKPRepo }
+
+// The ownership read saw the point, but a concurrent delete won the write race.
+func (*staleKPRepo) GetByID(_ context.Context, id int64) (*domain.KnowledgePoint, error) {
+	return &domain.KnowledgePoint{ID: id, SubjectID: 1}, nil
+}
+
+func TestKnowledgePointServiceDeletedAfterOwnershipCheck(t *testing.T) {
+	svc := NewKnowledgePointService(&staleKPRepo{}, nil)
+	t.Run("rename", func(t *testing.T) {
+		require.ErrorIs(t, svc.Update(t.Context(), 1, 2, "向量"), domain.ErrNotFound)
+	})
+	t.Run("delete", func(t *testing.T) {
+		require.ErrorIs(t, svc.Delete(t.Context(), 1, 2), domain.ErrNotFound)
+	})
+}
+
 func TestKnowledgePointServiceMissingID(t *testing.T) {
 	ctx := context.Background()
 	svc := NewKnowledgePointService(&fakeKPRepo{}, newSubjectRepoStub(map[int64]bool{1: true}))

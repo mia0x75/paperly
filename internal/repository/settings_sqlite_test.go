@@ -170,6 +170,29 @@ func newTestSubject(t *testing.T, repo *SubjectRepoSQLite, code, name string, so
 	return id
 }
 
+func TestKnowledgePointRepoNameConflict(t *testing.T) {
+	ctx := t.Context()
+	db := openTestDB(t)
+	subjects := NewSubjectRepoSQLite(db)
+	repo := NewKnowledgePointRepoSQLite(db)
+	math := newTestSubject(t, subjects, "math", "数学", domain.SubjectSourceUser)
+	physics := newTestSubject(t, subjects, "physics", "物理", domain.SubjectSourceUser)
+	for _, subjectID := range []int64{math, physics} {
+		_, err := repo.Insert(ctx, &domain.KnowledgePoint{SubjectID: subjectID, Name: "向量"})
+		require.NoError(t, err)
+	}
+	t.Run("insert", func(t *testing.T) {
+		_, err := repo.Insert(ctx, &domain.KnowledgePoint{SubjectID: math, Name: "向量"})
+		require.ErrorIs(t, err, domain.ErrInvalidInput)
+	})
+	t.Run("rename", func(t *testing.T) {
+		id, err := repo.Insert(ctx, &domain.KnowledgePoint{SubjectID: math, Name: "函数"})
+		require.NoError(t, err)
+		_, err = repo.UpdateName(ctx, id, "向量")
+		require.ErrorIs(t, err, domain.ErrInvalidInput)
+	})
+}
+
 func TestKnowledgePointRepoRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)

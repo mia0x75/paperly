@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"paperly/internal/domain"
 )
@@ -80,7 +81,7 @@ INSERT INTO knowledge_points (subject_id, name, sort_order, source)
 VALUES (?, ?, ?, ?)`,
 		kp.SubjectID, kp.Name, kp.SortOrder, domain.SubjectSourceUser)
 	if err != nil {
-		return 0, fmt.Errorf("insert knowledge point: %w", err)
+		return 0, knowledgePointWriteError("insert knowledge point", err)
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
@@ -95,9 +96,16 @@ func (r *KnowledgePointRepoSQLite) UpdateName(ctx context.Context, id int64, nam
 	res, err := r.writeExt().ExecContext(ctx,
 		`UPDATE knowledge_points SET name = ?, updated_at = datetime('now') WHERE id = ?`, name, id)
 	if err != nil {
-		return 0, fmt.Errorf("update knowledge point name: %w", err)
+		return 0, knowledgePointWriteError("update knowledge point name", err)
 	}
 	return res.RowsAffected()
+}
+
+func knowledgePointWriteError(op string, err error) error {
+	if strings.Contains(err.Error(), "UNIQUE constraint failed: knowledge_points.subject_id, knowledge_points.name") {
+		return fmt.Errorf("%w: knowledge point name already exists in this subject", domain.ErrInvalidInput)
+	}
+	return fmt.Errorf("%s: %w", op, err)
 }
 
 // Delete removes a knowledge point via the write pool.
