@@ -707,6 +707,25 @@ func (p countedPage) Close() error {
 	return nil
 }
 
+func TestUploadStagesEachPageAndCleansUpOnCancellation(t *testing.T) {
+	dir := t.TempDir()
+	svc := newTestExamService(newMockPaperRepo(), dir)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	second := PageFile{Open: func() (io.ReadCloser, error) {
+		files, err := filepath.Glob(filepath.Join(dir, storage.TempTaskPrefix, "*", "*.webp"))
+		require.NoError(t, err)
+		require.Len(t, files, 1)
+		cancel()
+		return io.NopCloser(bytes.NewReader(samplePNG())), nil
+	}}
+	_, _, err := svc.Upload(ctx, UploadExamReq{Pages: []PageFile{
+		{Reader: bytes.NewReader(samplePNG())}, second, {},
+	}})
+	require.ErrorIs(t, err, context.Canceled)
+	require.Zero(t, countDirs(filepath.Join(dir, storage.TempTaskPrefix)))
+}
+
 func TestUploadClosesEachPageBeforeOpeningNext(t *testing.T) {
 	svc := newTestExamService(newMockPaperRepo(), t.TempDir())
 	opened, closed := 0, 0

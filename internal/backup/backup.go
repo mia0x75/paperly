@@ -492,6 +492,10 @@ func copyDirInto(src, dst, ts string) (int64, error) {
 		}
 		targetPath := filepath.Join(target, rel)
 		if d.IsDir() {
+			// Uploads can move staged files at any time; snapshots never need the workspace.
+			if rel == "tmp" {
+				return filepath.SkipDir
+			}
 			return os.MkdirAll(targetPath, 0o750)
 		}
 		n, err := copyFileBytes(p, targetPath)

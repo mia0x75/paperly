@@ -80,7 +80,7 @@ func (s *ExamService) PagesOps(ctx context.Context, req PagesOpsReq) (int64, err
 	// Stage new pages first. Files land before the transaction opens, so on rollback
 	// only the temp dir needs cleaning and no half-written DB state remains; the reverse
 	// order (transaction before files) would leave rows pointing at nonexistent files.
-	taskRel, tempAbs, tempFiles, err := s.stageOpsWorkspace(req.Files)
+	taskRel, tempAbs, tempFiles, err := s.stageOpsWorkspace(ctx, req.Files)
 	if err != nil {
 		return 0, err
 	}
@@ -122,7 +122,7 @@ func (s *ExamService) PagesOps(ctx context.Context, req PagesOpsReq) (int64, err
 // The directory is created even with no new pages: page swaps must first vacate the
 // final-name space, and stage_{id} lands here (Worker phases 2/4). If any file fails,
 // the created directory is cleaned up immediately so no orphans remain.
-func (s *ExamService) stageOpsWorkspace(files []PageFile) (string, string, []reorderTempFile, error) {
+func (s *ExamService) stageOpsWorkspace(ctx context.Context, files []PageFile) (string, string, []reorderTempFile, error) {
 	token, err := storage.NewTempToken()
 	if err != nil {
 		return "", "", nil, err
@@ -139,9 +139,15 @@ func (s *ExamService) stageOpsWorkspace(files []PageFile) (string, string, []reo
 
 	tempFiles := make([]reorderTempFile, 0, len(files))
 	for i, f := range files {
+		if err := ctx.Err(); err != nil {
+			return fail(err)
+		}
 		blob, err := s.stagePage(f)
 		if err != nil {
 			return fail(fmt.Errorf("new page %d: %w", i+1, err))
+		}
+		if err := ctx.Err(); err != nil {
+			return fail(err)
 		}
 		rel := taskRel + fmt.Sprintf("/new_%d.webp", i)
 		if err := os.WriteFile(filepath.Join(tempAbs, fmt.Sprintf("new_%d.webp", i)), blob, 0o640); err != nil {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,7 +86,7 @@ type UpdateExamReq struct {
 	SummarySource *int
 }
 
-// Upload uploads an exam: validate → read all pages and hash → INSERT exams → write
+// Upload uploads an exam: validate → stage pages and hash → INSERT exams → move
 // files → INSERT pages. The exam row and the page rows share one transaction: any
 // failure rolls the rows back and removes written files, leaving neither orphan page
 // rows nor a file-less husk exam.
@@ -115,28 +116,18 @@ func (s *ExamService) Upload(ctx context.Context, req UploadExamReq) (*domain.Ex
 		return nil, 0, err
 	}
 
-	// 2. Read all images: sniff type → decode (EXIF orientation) → cap long edge at
-	//    5120 → convert to WebP. The stored sha256 hashes the post-transcode WebP bytes:
-	//    those are what live on disk, so hashing the original image would break
-	//    integrity verification.
-	type stagedPage struct {
-		blob   []byte
-		ext    string
-		sha256 string
+	// 2. Stage one WebP at a time before taking the writer lock.
+	_, tempAbs, staged, err := s.stageOpsWorkspace(ctx, req.Pages)
+	if err != nil {
+		return nil, 0, err
 	}
-	staged := make([]stagedPage, 0, len(req.Pages))
-	for i, pg := range req.Pages {
-		webpBytes, err := s.stagePage(pg)
-		if err != nil {
-			return nil, 0, fmt.Errorf("page %d: %w", i+1, err)
+	defer func() {
+		if err := os.RemoveAll(tempAbs); err != nil {
+			slog.Warn("remove upload workspace", "error", err)
 		}
-		staged = append(staged, stagedPage{blob: webpBytes, ext: "webp", sha256: sha256Hex(webpBytes)})
-	}
+	}()
 
-	// 3. Persist in one transaction: INSERT exams → write
-	//    assets/exams/{id}/page_NNN.ext → INSERT pages. File writes sit inside the
-	//    transaction window on purpose: on any failure the rows roll back and the
-	//    directory is removed, so no partial state survives.
+	// 3. Move files and insert rows under the writer lock through rollback cleanup.
 	if s.txm == nil {
 		return nil, 0, fmt.Errorf("upload exam: write path not configured")
 	}
@@ -174,18 +165,18 @@ func (s *ExamService) Upload(ctx context.Context, req UploadExamReq) (*domain.Ex
 		}
 		dir = path
 		for i, st := range staged {
-			pagePath := storage.PagePath(s.dataDir, id, i+1, st.ext)
-			if err := os.WriteFile(pagePath, st.blob, 0o640); err != nil {
-				return fmt.Errorf("write page %d: %w", i+1, err)
+			if err := ctx.Err(); err != nil {
+				return err
 			}
-		}
-
-		for i, st := range staged {
+			rel := storage.PageRel(id, i+1, "webp")
+			if err := os.Rename(filepath.Join(s.dataDir, st.Path), filepath.Join(s.dataDir, rel)); err != nil {
+				return fmt.Errorf("move page %d: %w", i+1, err)
+			}
 			page := &domain.Page{
 				ExamID:    id,
 				PageIndex: i + 1,
-				FilePath:  storage.PageRel(id, i+1, st.ext),
-				SHA256:    st.sha256,
+				FilePath:  rel,
+				SHA256:    st.SHA256,
 			}
 			if _, err := pageRepo.Insert(ctx, page); err != nil {
 				return fmt.Errorf("insert page %d: %w", i+1, err)

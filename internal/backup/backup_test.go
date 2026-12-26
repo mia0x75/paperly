@@ -489,6 +489,9 @@ func TestBackupCopiesAssets(t *testing.T) {
 	// Create the assets directory (exam page images)
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "assets", "abc"), 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "assets", "abc", "p1.png"), []byte("PNG"), 0o600))
+	stage := filepath.Join(dir, "assets", "tmp", "upload")
+	require.NoError(t, os.MkdirAll(stage, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(stage, "new_0.webp"), []byte("pending"), 0o600))
 
 	m, _, err := svc.Create(context.Background())
 	require.NoError(t, err)
@@ -507,6 +510,7 @@ func TestBackupCopiesAssets(t *testing.T) {
 
 	ts := now.Format(backupTimestampLayout)
 	require.FileExists(t, filepath.Join(dir, "backup", "daily", "assets_"+ts, "abc", "p1.png"))
+	require.NoDirExists(t, filepath.Join(dir, "backup", "daily", "assets_"+ts, "tmp"))
 }
 
 func TestBackupCopiesMissingAssetsIsZero(t *testing.T) {
