@@ -1,7 +1,6 @@
 package health
 
 import (
-	"os"
 	"path/filepath"
 )
 
@@ -24,6 +23,7 @@ import (
 //	              host root partition's free space is irrelevant to this app.
 type StorageUsage struct {
 	AssetsBytes   int64
+	AssetsErr     error
 	DiskTotal     uint64
 	DiskFree      uint64
 	DiskSupported bool
@@ -31,14 +31,7 @@ type StorageUsage struct {
 
 func MeasureStorage(dir string) StorageUsage {
 	usage := StorageUsage{}
-	// A nonexistent assets directory is a **normal state** (nothing uploaded on
-	// first boot); only a non-NotExist error indicates a real permission or I/O
-	// problem.
-	if size, err := dirSize(filepath.Join(dir, "assets")); err == nil {
-		usage.AssetsBytes = size
-	} else if !os.IsNotExist(err) {
-		usage.AssetsBytes = size
-	}
+	usage.AssetsBytes, usage.AssetsErr = dirSize(filepath.Join(dir, "assets"))
 	if disk, ok := filesystemUsage(dir); ok {
 		usage.DiskTotal, usage.DiskFree, usage.DiskSupported = disk.Total, disk.Free, true
 	}
@@ -59,4 +52,9 @@ func (s StorageUsage) DiskUsedRatio() float64 {
 	return float64(s.DiskTotal-s.DiskFree) / float64(s.DiskTotal)
 }
 
-func (s StorageUsage) HumanAssets() string { return HumanBytes(s.AssetsBytes) }
+func (s StorageUsage) HumanAssets() string {
+	if s.AssetsErr != nil {
+		return "图片目录读取不完整"
+	}
+	return HumanBytes(s.AssetsBytes)
+}

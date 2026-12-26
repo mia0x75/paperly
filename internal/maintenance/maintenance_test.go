@@ -164,6 +164,14 @@ func newService(now time.Time) (*Service, *fakeMetricsRepo, *fakeTaskStore, *fak
 	return svc, repo, tasks, kids
 }
 
+func TestInvalidAssetsDirectorySkipsGauge(t *testing.T) {
+	svc, repo, _, _ := newService(time.Now())
+	require.NoError(t, os.WriteFile(filepath.Join(svc.dataDir, "assets"), nil, 0600))
+	require.NoError(t, svc.Run(t.Context()))
+	require.NotContains(t, repo.gauges, metrics.MetricAssetsSizeKB)
+	require.Contains(t, repo.gauges, metrics.MetricDBSizeKB)
+}
+
 func TestServiceRunNonSep1NoEnqueue(t *testing.T) {
 	svc, repo, tasks, _ := newService(time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC))
 

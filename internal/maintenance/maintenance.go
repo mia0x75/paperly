@@ -243,8 +243,12 @@ func (s *Service) collect(ctx context.Context) []gaugeSnapshot {
 	}
 
 	usage := health.MeasureStorage(s.dataDir)
+	if usage.AssetsErr != nil {
+		s.log.Warn("failed to measure assets, skipping snapshot", "err", usage.AssetsErr)
+	}
 	shots = append(shots, gaugeSnapshot{
 		name:  metrics.MetricAssetsSizeKB,
+		skip:  usage.AssetsErr != nil,
 		value: bytesToKB(usage.AssetsBytes),
 	})
 	if !usage.DiskSupported {
