@@ -237,6 +237,15 @@ func (s *Service) checkMaintenanceCursor(ctx context.Context) Check {
 	case domain.CursorStatusFailed:
 		return fail(key, title, "失败", "上次维护失败，下次调度时将重试")
 	case domain.CursorStatusCompleted:
+		// Allow the daily scheduler one hourly tick to pick up an overdue run.
+		const maxAge = 24*time.Hour + time.Hour
+		now := s.nowFn()
+		if c.LastRunAt == nil || c.LastRunAt.After(now) {
+			return warn(key, title, "时间异常", "上次维护时间缺失或晚于当前时间，请检查系统时钟")
+		}
+		if now.Sub(*c.LastRunAt) > maxAge {
+			return warn(key, title, "已超期", "上次维护已超过 25 小时，请检查维护日志")
+		}
 		return ok(key, title, "已完成", "上次维护成功")
 	default:
 		return fail(key, title, "未知状态", fmt.Sprintf("维护游标状态异常：%d", c.LastStatus))

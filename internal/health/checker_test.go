@@ -223,6 +223,20 @@ func TestHealthMaintenanceCursorErrors(t *testing.T) {
 	require.Contains(t, c.Detail, "table locked")
 }
 
+func TestHealthCompletedMaintenanceAge(t *testing.T) {
+	svc, _, _, cur, _ := newHealthy(t)
+	for age, want := range map[time.Duration]CheckStatus{
+		21 * 24 * time.Hour: StatusWarn, 25 * time.Hour: StatusOK,
+		25*time.Hour + time.Second: StatusWarn, -time.Hour: StatusWarn,
+	} {
+		last := testNow.Add(-age)
+		cur.c.LastRunAt = &last
+		require.Equal(t, want, svc.checkMaintenanceCursor(t.Context()).Status, "age %s", age)
+	}
+	cur.c.LastRunAt = nil
+	require.Equal(t, StatusWarn, svc.checkMaintenanceCursor(t.Context()).Status)
+}
+
 func TestHealthMaintenanceCursorRunning(t *testing.T) {
 	svc, _, _, cur, _ := newHealthy(t)
 	cur.c.LastStatus = domain.CursorStatusRunning
