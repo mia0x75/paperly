@@ -289,7 +289,7 @@ export function apiUploadMany<T>(
 }
 
 /**
- * fetchBlob -- binary GET with automatic token attachment (byte-stream endpoints such as page images).
+ * Binary GET with automatic token attachment (byte-stream endpoints such as page images).
  *
  * Subresource requests like `<img :src>` cannot carry an Authorization header—
  * pointing directly at a gated endpoint would surely 401 and break every page
@@ -302,30 +302,20 @@ export function apiUploadMany<T>(
  * otherwise it throws ApiError (including the backend message). Byte endpoints
  * have no 204/envelope.
  *
- * Timeout: same AbortController pattern as request() (default 60s, wider than
- * JSON — page images are large). The timer covers the network round trip only
- * and is cleared on every path; callers treat timeout like any other fetch
- * failure (ExamViewerPage retries boundedly, then keeps the placeholder).
+ * Keep the deadline through image decoding into a Blob. Backup callers take
+ * ownership of the response stream at headers, so its timer must stop then.
  */
-export async function fetchBytes(path: string, timeoutMs: number = BLOB_TIMEOUT_MS): Promise<Response> {
+async function requestBytes<T>(path: string, timeoutMs: number, read: (response: Response) => T | Promise<T>): Promise<T> {
   const headers = new Headers();
   const picked = chooseKid();
   if (picked.token !== "") headers.set("Authorization", `Bearer ${picked.token}`);
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  let response: Response;
   try {
-    response = await fetch(`${BASE_URL}${path}`, { method: "GET", headers, signal: ctrl.signal });
-  } catch {
-    clearTimeout(timer);
-    // AbortController fired first: the image fetch timed out (not a network failure).
-    if (ctrl.signal.aborted) throw timeoutError();
-    // Page-image fetch shares the network-layer fallback text (same semantics as request).
-    throw networkError();
-  }
-  clearTimeout(timer);
-  if (!response.ok) {
+    const response = await fetch(`${BASE_URL}${path}`, { method: "GET", headers, signal: ctrl.signal });
+    if (response.ok) return await read(response);
+
     let body: unknown;
     try {
       body = await response.json();
@@ -341,12 +331,21 @@ export async function fetchBytes(path: string, timeoutMs: number = BLOB_TIMEOUT_
       err?.message ?? `请求失败（HTTP ${response.status}）`,
       err?.detail ?? "",
     );
+  } catch (error) {
+    if (ctrl.signal.aborted) throw timeoutError();
+    if (error instanceof ApiError) throw error;
+    throw networkError();
+  } finally {
+    clearTimeout(timer);
   }
-  return response;
 }
 
-export async function fetchBlob(path: string, timeoutMs?: number): Promise<Blob> {
-  return (await fetchBytes(path, timeoutMs)).blob();
+export function fetchBytes(path: string, timeoutMs = BLOB_TIMEOUT_MS): Promise<Response> {
+  return requestBytes(path, timeoutMs, response => response);
+}
+
+export function fetchBlob(path: string, timeoutMs = BLOB_TIMEOUT_MS): Promise<Blob> {
+  return requestBytes(path, timeoutMs, response => response.blob());
 }
 
 /**

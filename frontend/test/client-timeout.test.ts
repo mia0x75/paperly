@@ -7,7 +7,7 @@
  */
 import { assert, assertEqual, type TestSuite } from "./assert";
 import { resetDOM } from "./setup";
-import { apiGet, fetchBlob, ApiError, BLOB_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, UPLOAD_TIMEOUT_MS } from "../src/api/client";
+import { apiGet, fetchBlob, fetchBytes, ApiError, BLOB_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, UPLOAD_TIMEOUT_MS } from "../src/api/client";
 
 /** fetch stub that hangs forever unless aborted (respects AbortSignal like real fetch). */
 function stubHangingFetch(): void {
@@ -74,6 +74,34 @@ const suite: TestSuite = {
       assert(thrown !== null, "图片流超时应抛 ApiError");
       assertEqual(thrown?.code, 60002, "超时码应为 60002");
       assert(!(thrown?.message ?? "").includes("abort"), "不得泄漏 AbortError 原文");
+    }],
+
+    ["收到响应头后，图片正文和错误正文仍受超时限制，备份流可继续传输", async () => {
+      resetDOM();
+      let aborted = false;
+      let status = 200;
+      (globalThis as Record<string, unknown>).fetch = async (_: unknown, init: RequestInit) =>
+        new Response(new ReadableStream({
+          start(controller) {
+            const timer = setTimeout(() => controller.close(), 100);
+            init.signal?.addEventListener("abort", () => {
+              aborted = true;
+              clearTimeout(timer);
+              controller.error(new DOMException("Aborted", "AbortError"));
+            });
+          },
+        }), { status });
+      for (status of [200, 401]) {
+        aborted = false;
+        const result = await fetchBlob("/pages/7/file", 20).catch((e: unknown) => e);
+        assert(aborted, "超时应中断响应体读取");
+        assert(result instanceof ApiError && result.code === 60002, "应转换为超时错误");
+      }
+      status = 200;
+      aborted = false;
+      const backup = await fetchBytes("/admin/backups/paperly_1.db/download", 20);
+      await backup.arrayBuffer();
+      assert(!aborted, "备份流不应被图片超时中断");
     }],
 
     ["fetchBlob 正常返回 Blob 不受影响 + 60s 默认", async () => {
