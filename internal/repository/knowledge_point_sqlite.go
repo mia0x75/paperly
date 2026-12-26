@@ -66,29 +66,19 @@ func (r *KnowledgePointRepoSQLite) GetByID(ctx context.Context, id int64) (*doma
 // are sparse, and letting the frontend pick the order would inevitably collide — two
 // pages adding at once both pick 3.
 func (r *KnowledgePointRepoSQLite) Insert(ctx context.Context, kp *domain.KnowledgePoint) (int64, error) {
-	var nextOrder int
-	if err := r.readExt().GetContext(ctx, &nextOrder, `
-SELECT COALESCE(MAX(sort_order), 0) + 1 FROM knowledge_points WHERE subject_id = ?`,
-		kp.SubjectID); err != nil {
-		return 0, fmt.Errorf("next knowledge point sort_order: %w", err)
-	}
-	if kp.SortOrder <= 0 {
-		kp.SortOrder = nextOrder
-	}
-
-	res, err := r.writeExt().ExecContext(ctx, `
+	var inserted domain.KnowledgePoint
+	err := r.writeExt().GetContext(ctx, &inserted, `
 INSERT INTO knowledge_points (subject_id, name, sort_order, source)
-VALUES (?, ?, ?, ?)`,
-		kp.SubjectID, kp.Name, kp.SortOrder, domain.SubjectSourceUser)
+VALUES (?, ?, CASE WHEN ? > 0 THEN ? ELSE
+  (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM knowledge_points WHERE subject_id = ?) END, ?)
+RETURNING id, sort_order`,
+		kp.SubjectID, kp.Name, kp.SortOrder, kp.SortOrder, kp.SubjectID, domain.SubjectSourceUser)
 	if err != nil {
 		return 0, knowledgePointWriteError("insert knowledge point", err)
 	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return 0, fmt.Errorf("knowledge point last insert id: %w", err)
-	}
+	kp.SortOrder = inserted.SortOrder
 	kp.Source = domain.SubjectSourceUser
-	return id, nil
+	return inserted.ID, nil
 }
 
 // UpdateName renames a knowledge point via the write pool.

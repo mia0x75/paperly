@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -210,6 +211,27 @@ func TestKnowledgePointRepoRoundTrip(t *testing.T) {
 	rows, err := repo.ListBySubject(ctx, subjectID)
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
+}
+
+func TestConcurrentKnowledgePointOrder(t *testing.T) {
+	db := openTestDB(t)
+	id := newTestSubject(t, NewSubjectRepoSQLite(db), "math", "数学", domain.SubjectSourceUser)
+	repo := NewKnowledgePointRepoSQLite(db)
+	orders := make(chan int, 16)
+	for i := range cap(orders) {
+		go func() {
+			kp := &domain.KnowledgePoint{SubjectID: id, Name: fmt.Sprintf("点%d", i)}
+			if _, err := repo.Insert(t.Context(), kp); err != nil {
+				t.Error(err)
+			}
+			orders <- kp.SortOrder
+		}()
+	}
+	seen := map[int]bool{}
+	for range cap(orders) {
+		seen[<-orders] = true
+	}
+	require.Len(t, seen, cap(orders))
 }
 
 // TestKnowledgePointRepoSortOrderAutoIncrement: a new knowledge point is
