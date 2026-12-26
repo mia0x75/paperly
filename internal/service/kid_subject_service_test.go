@@ -85,7 +85,7 @@ func TestKidSubjectServiceListEmptyWhenUnconfigured(t *testing.T) {
 	ctx := context.Background()
 	kidRepo := seedKidRepo(t, 1, 9, 0)
 	subRepo := &fakeSubjectRepo{rows: []*domain.Subject{{ID: 1, Code: "chinese", GradeMask: domain.MaskAll}}}
-	svc := NewKidSubjectService(kidRepo, subRepo, newMemKidSubjectRepo())
+	svc := NewKidSubjectService(kidRepo, subRepo, newMemKidSubjectRepo(), fakeTxManager{})
 
 	rows, err := svc.List(ctx, 1)
 	require.NoError(t, err)
@@ -96,9 +96,9 @@ func TestKidSubjectServiceSetRejectsMissingSubject(t *testing.T) {
 	ctx := context.Background()
 	kidRepo := seedKidRepo(t, 1, 9, 0)
 	subRepo := &fakeSubjectRepo{rows: []*domain.Subject{{ID: 1, Code: "chinese", GradeMask: domain.MaskAll}}}
-	svc := NewKidSubjectService(kidRepo, subRepo, newMemKidSubjectRepo())
+	svc := NewKidSubjectService(kidRepo, subRepo, newMemKidSubjectRepo(), fakeTxManager{})
 
-	err := svc.Set(ctx, 1, []int64{1, 999})
+	err := svc.Set(ctx, 1, []int64{1, 999}, KidEditCheck{})
 	require.ErrorIs(t, err, domain.ErrInvalidInput)
 }
 
@@ -111,21 +111,24 @@ func TestKidSubjectServiceSetAddsMandatory(t *testing.T) {
 		{ID: 3, Code: "physics", Name: "物理", GradeMask: domain.MaskAll},
 	}}
 	kidSub := newMemKidSubjectRepo()
-	svc := NewKidSubjectService(kidRepo, subRepo, kidSub)
+	svc := NewKidSubjectService(kidRepo, subRepo, kidSub, fakeTxManager{})
 
 	// Omitting a mandatory subject is tolerated: the server force-includes it.
-	err := svc.Set(ctx, 1, []int64{1, 3})
+	err := svc.Set(ctx, 1, []int64{1, 3}, KidEditCheck{})
 	require.NoError(t, err)
 	require.ElementsMatch(t, []int64{1, 2, 3}, kidSub.byKid[1])
 
 	// Sending only optional subjects still yields the mandatory set.
-	err = svc.Set(ctx, 1, []int64{3})
+	err = svc.Set(ctx, 1, []int64{3}, KidEditCheck{})
 	require.NoError(t, err)
 	require.ElementsMatch(t, []int64{1, 2, 3}, kidSub.byKid[1])
 
 	// Including both mandatory subjects is a no-op merge.
-	err = svc.Set(ctx, 1, []int64{1, 2, 3})
+	err = svc.Set(ctx, 1, []int64{1, 2, 3}, KidEditCheck{})
 	require.NoError(t, err)
+	require.ElementsMatch(t, []int64{1, 2, 3}, kidSub.byKid[1])
+	kidRepo.byID[1].Status = domain.KidStatusGraduated
+	require.ErrorIs(t, svc.Set(ctx, 1, []int64{}, KidEditCheck{}), domain.ErrKidChanged)
 	require.ElementsMatch(t, []int64{1, 2, 3}, kidSub.byKid[1])
 }
 

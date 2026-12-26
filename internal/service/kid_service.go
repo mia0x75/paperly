@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,17 +13,13 @@ import (
 
 // KidService depends only on the repository interfaces defined in domain.
 type KidService struct {
-	repo domain.KidRepository
-	// txm + subjectRepo + kidSubRepo serve the atomic kid+subjects write path
-	// (CreateWithSubjects / UpdateWithSubjects). They stay nil for plain profile use.
+	repo        domain.KidRepository
 	txm         domain.TxManager
 	subjectRepo domain.SubjectRepository
 	kidSubRepo  domain.KidSubjectRepository
 }
 
-// NewKidService constructs the kid service. The txm/subjectRepo/kidSubRepo
-// triple wires the atomic "profile + subjects" write path; pass nils for
-// plain profile use (Create/Update/Delete never touch subjects).
+// NewKidService requires txm for updates. Subject repositories are optional for profile-only use.
 func NewKidService(repo domain.KidRepository, txm domain.TxManager, subjectRepo domain.SubjectRepository, kidSubRepo domain.KidSubjectRepository) *KidService {
 	return &KidService{repo: repo, txm: txm, subjectRepo: subjectRepo, kidSubRepo: kidSubRepo}
 }
@@ -45,11 +42,57 @@ type CreateKidResponse struct {
 }
 
 type UpdateKidReq struct {
+	KidEditCheck
 	ExpectedGrade *int
 	Name          string
 	Grade         int
 	Gender        *int // optional: 1=male / 0=female / nil=unset
 	Track         int  // 0 undecided / 1 arts / 2 science (see domain.KidTrack*)
+}
+
+// KidEditCheck holds the original values from the editor. Older clients omit them.
+type KidEditCheck struct {
+	ExpectedProfile *struct {
+		Name   string `json:"name"`
+		Grade  int    `json:"grade"`
+		Gender *int   `json:"gender"`
+		Track  int    `json:"track"`
+		Status int    `json:"status"`
+	} `json:"expected_profile"`
+	ExpectedSubjectIDs []int64 `json:"expected_subject_ids"`
+}
+
+// Check inside the same write transaction as the replacement, including legacy saves.
+func (c KidEditCheck) check(ctx context.Context, id int64, kids domain.KidRepository, subjects domain.KidSubjectRepository) error {
+	k, err := kids.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if k.Status != domain.KidStatusActive {
+		return domain.ErrKidChanged
+	}
+	if p := c.ExpectedProfile; p != nil {
+		if p.Name != k.Name || p.Grade != k.Grade || p.Track != k.Track || p.Status != k.Status ||
+			(p.Gender == nil) != (k.Gender == nil) || (p.Gender != nil && *p.Gender != *k.Gender) {
+			return domain.ErrKidChanged
+		}
+	}
+	if c.ExpectedSubjectIDs != nil {
+		if subjects == nil {
+			return domain.ErrInvalidInput
+		}
+		ids, err := subjects.ListSubjectIDs(ctx, id)
+		if err != nil {
+			return err
+		}
+		want := slices.Clone(c.ExpectedSubjectIDs)
+		slices.Sort(want)
+		slices.Sort(ids)
+		if !slices.Equal(ids, want) {
+			return domain.ErrKidChanged
+		}
+	}
+	return nil
 }
 
 // Create creates a student: validate input → generate a unique access_code → hash
@@ -203,7 +246,31 @@ func (s *KidService) Update(ctx context.Context, id int64, req UpdateKidReq) (*d
 	if err != nil {
 		return nil, err
 	}
-	if err := s.repo.Update(ctx, st); err != nil {
+	return s.saveUpdate(ctx, st, req.KidEditCheck, nil)
+}
+
+func (s *KidService) saveUpdate(ctx context.Context, st *domain.Kid, check KidEditCheck, ids []int64) (*domain.Kid, error) {
+	if s.txm == nil {
+		return nil, errors.New("update kid: transaction manager not configured")
+	}
+	err := s.txm.WithinTx(ctx, func(tx domain.Tx) error {
+		kids := s.repo.WithTx(tx)
+		var subjects domain.KidSubjectRepository
+		if s.kidSubRepo != nil {
+			subjects = s.kidSubRepo.WithTx(tx)
+		}
+		if err := check.check(ctx, st.ID, kids, subjects); err != nil {
+			return err
+		}
+		if err := kids.Update(ctx, st); err != nil {
+			return err
+		}
+		if ids != nil {
+			return subjects.ReplaceAll(ctx, st.ID, ids)
+		}
+		return nil
+	})
+	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil, domain.ErrNotFound
 		}
@@ -212,7 +279,7 @@ func (s *KidService) Update(ctx context.Context, id int64, req UpdateKidReq) (*d
 		}
 		return nil, fmt.Errorf("update kid: %w", err)
 	}
-	return s.Get(ctx, id)
+	return s.Get(ctx, st.ID)
 }
 
 type UpdateKidWithSubjectsReq struct {
@@ -237,22 +304,7 @@ func (s *KidService) UpdateWithSubjects(ctx context.Context, id int64, req Updat
 		return nil, err
 	}
 
-	err = s.txm.WithinTx(ctx, func(tx domain.Tx) error {
-		if err := s.repo.WithTx(tx).Update(ctx, st); err != nil {
-			return err
-		}
-		return s.kidSubRepo.WithTx(tx).ReplaceAll(ctx, id, subjectIDs)
-	})
-	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return nil, domain.ErrNotFound
-		}
-		if isUniqueNameErr(err) {
-			return nil, fmt.Errorf("%w: name already exists", domain.ErrDuplicateName)
-		}
-		return nil, fmt.Errorf("update kid with subjects: %w", err)
-	}
-	return s.Get(ctx, id)
+	return s.saveUpdate(ctx, st, req.KidEditCheck, subjectIDs)
 }
 
 // buildUpdatedKid validates an update request and assembles the patched domain.Kid.

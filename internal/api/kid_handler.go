@@ -38,6 +38,7 @@ type createKidRequest struct {
 // updateKidRequest is the request body for PUT /api/kids/:id.
 // SubjectIDs opts into the atomic profile+whitelist path (see createKidRequest).
 type updateKidRequest struct {
+	service.KidEditCheck
 	ExpectedGrade *int     `json:"expected_grade"`
 	Name          string   `json:"name"`
 	Grade         int      `json:"grade"`
@@ -146,6 +147,7 @@ func (h *KidHandler) Update(c *echo.Context) error {
 	}
 
 	base := service.UpdateKidReq{
+		KidEditCheck:  req.KidEditCheck,
 		ExpectedGrade: req.ExpectedGrade,
 		Name:          req.Name,
 		Grade:         req.Grade,
@@ -261,6 +263,8 @@ func parseNamedIDParam(c *echo.Context, name string) (int64, error) {
 
 func mapError(c *echo.Context, err error, fallbackMsg string) error {
 	switch {
+	case errors.Is(err, domain.ErrKidChanged):
+		return fail(c, CodeConflict, "学生资料、状态或科目已变更，请刷新后重新编辑", "")
 	case errors.Is(err, domain.ErrGradeChanged):
 		return fail(c, CodeConflict, "学生年级已变更，请刷新后重新编辑", "")
 	case errors.Is(err, domain.ErrNotFound):

@@ -604,6 +604,7 @@ const suite: TestSuite = {
       );
       assert(gradLi !== undefined, "应列出已毕业孩子");
       const labels = Array.from(gradLi!.querySelectorAll("button")).map((b) => b.textContent ?? "");
+      assert(!labels.some((t) => t.includes("编辑")), "已毕业不应有编辑");
       assert(!labels.some((t) => t.includes("删除")), "已毕业不应有删除");
       assert(!labels.some((t) => t.includes("恢复")), "已毕业不应有恢复");
     }],
@@ -612,8 +613,8 @@ const suite: TestSuite = {
       const r = await mountPage(KidsAuthPage, {
         path: "/kids-auth",
         responses: {
-          "GET /api/kids/7": KIDS[0], "GET /api/kids/8": KIDS[1],
-          "GET /api/kids": KIDS, "GET /api/subjects": FORM_SUBJECTS,
+          "GET /api/kids/7": KIDS[0], "GET /api/kids/8": { ...KIDS[1], status: 1 },
+          "GET /api/kids": [KIDS[0], { ...KIDS[1], status: 1 }], "GET /api/subjects": FORM_SUBJECTS,
         },
       });
       const original = kidApi.subjects;
@@ -736,6 +737,9 @@ const suite: TestSuite = {
       });
       await flush();
       const put = r.calls.find((c) => c.method === "PUT" && c.url.endsWith("/api/kids/10"));
+      const body = JSON.parse(put?.body ?? "{}");
+      assertEqual(body.expected_profile.track, 2, "提交原分科");
+      assertEqual(body.expected_subject_ids.join(), "1,2,3", "提交原学科");
       assertEqual(JSON.parse(put?.body ?? "{}").expected_grade, 10, "提交编辑前的年级");
     }],
 

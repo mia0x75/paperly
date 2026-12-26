@@ -42,7 +42,7 @@ func newKidSubjectEnv(t *testing.T) (*echo.Echo, *memKidSubjectRepo) {
 	kidSub := newMemKidSubjectRepo()
 	e := echo.New()
 	g := e.Group("/api")
-	NewKidSubjectHandler(service.NewKidSubjectService(kids, subjects, kidSub)).RegisterRoutes(g)
+	NewKidSubjectHandler(service.NewKidSubjectService(kids, subjects, kidSub, fakeTxManager{})).RegisterRoutes(g)
 	NewSubjectHandler(service.NewSubjectServiceWithKids(subjects, kids, kidSub)).RegisterRoutes(g)
 	return e, kidSub
 }
@@ -65,6 +65,16 @@ func TestKidSubjectHandlerRequiresExplicitList(t *testing.T) {
 	rec := doSettingsJSON(t, e, http.MethodPut, "/api/kids/1/subjects", `{"subject_ids":[]}`)
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.ElementsMatch(t, []int64{1, 2}, repo.byKid[1])
+}
+
+func TestKidSubjectHandlerEditConflict(t *testing.T) {
+	e, repo := newKidSubjectEnv(t)
+	repo.byKid[1] = []int64{1, 2, 3}
+	for _, body := range []string{`{"subject_ids":[],"expected_subject_ids":[]}`, `{"subject_ids":[],"expected_profile":{"name":"小明","grade":9,"track":2,"status":1}}`} {
+		rec := doSettingsJSON(t, e, http.MethodPut, "/api/kids/1/subjects", body)
+		require.Equal(t, http.StatusConflict, rec.Code)
+		require.ElementsMatch(t, []int64{1, 2, 3}, repo.byKid[1])
+	}
 }
 
 func TestKidSubjectHandlerSetThenList(t *testing.T) {

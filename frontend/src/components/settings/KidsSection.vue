@@ -58,6 +58,7 @@
 
           <template v-else>
             <Button
+              v-if="k.status === KID_STATUS.ACTIVE"
               variant="outline"
               size="sm"
               class="w-full sm:w-auto"
@@ -177,13 +178,13 @@ import { kidApi } from "../../api/kid";
 import { useKidStore } from "../../stores/kid";
 import { gradeLabelOr } from "../../lib/grade";
 import { kidStatusLabel, kidStatusVariant } from "../../lib/kid";
-import { KID_STATUS, type KidSummary } from "../../api/types";
+import { KID_STATUS, type KidDetail, type KidSummary } from "../../api/types";
 
 /**
  * KidsSection — the "kids & passwordless access" section of the settings page.
  *
  * The list includes deleted (include_deleted=true): active edits/resets/deletes; graduated
- * keeps edit & reset only (terminal — neither deletable nor restorable); deleted offers
+ * keeps access resets only (terminal — neither deletable nor restorable); deleted offers
  * only restore. Every action goes through a dialog. No hard delete here (future CLI-only).
  */
 const kidStore = useKidStore();
@@ -193,7 +194,7 @@ const error = ref("");
 
 const formOpen = ref(false);
 const editing = ref<KidFormValue | null>(null);
-const editingID = ref(0);
+const original = ref<KidDetail | null>(null);
 let editRequest = 0;
 const saving = ref(false);
 const formError = ref("");
@@ -258,7 +259,11 @@ async function openEdit(id: number): Promise<void> {
     // Load profile + subject whitelist together (saved as one atomic write).
     const [d, subs] = await Promise.all([kidApi.get(id), kidApi.subjects(id)]);
     if (request !== editRequest) return;
-    editingID.value = id;
+    if (d.status !== KID_STATUS.ACTIVE) {
+      await refreshKids();
+      return;
+    }
+    original.value = d;
     editing.value = {
       name: d.name,
       grade: d.grade,
@@ -288,10 +293,11 @@ async function onSubmitEdit(payload: {
   saving.value = true;
   formError.value = "";
   try {
-    await kidApi.update(editingID.value, {
+    if (!original.value || !editing.value) return;
+    await kidApi.update(original.value, {
       name: payload.name,
       grade: payload.grade,
-      expected_grade: editing.value?.grade,
+      expected_subject_ids: editing.value.subjectIds,
       // <0 means unset: omit it, or the DB CHECK rejects it.
       gender: payload.gender < 0 ? undefined : payload.gender,
       track: payload.track,

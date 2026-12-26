@@ -43,6 +43,7 @@ func (h *KidSubjectHandler) List(c *echo.Context) error {
 
 // setKidSubjectsRequest is the request body for PUT /api/kids/:id/subjects.
 type setKidSubjectsRequest struct {
+	service.KidEditCheck
 	SubjectIDs []int64 `json:"subject_ids"`
 }
 
@@ -60,7 +61,7 @@ func (h *KidSubjectHandler) Set(c *echo.Context) error {
 	if req.SubjectIDs == nil {
 		return fail(c, CodeValidation, "subject_ids must be an array", "")
 	}
-	if err := h.svc.Set(c.Request().Context(), kidID, req.SubjectIDs); err != nil {
+	if err := h.svc.Set(c.Request().Context(), kidID, req.SubjectIDs, req.KidEditCheck); err != nil {
 		return failKidSubject(c, err)
 	}
 	return ok(c, nil)
@@ -68,12 +69,8 @@ func (h *KidSubjectHandler) Set(c *echo.Context) error {
 
 // failKidSubject maps kid-subject errors.
 func failKidSubject(c *echo.Context, err error) error {
-	switch {
-	case errors.Is(err, domain.ErrNotFound):
+	if errors.Is(err, domain.ErrNotFound) {
 		return fail(c, CodeNotFound, "student not found", err.Error())
-	case errors.Is(err, domain.ErrInvalidInput):
-		return fail(c, CodeInvalidInput, err.Error(), "")
-	default:
-		return fail(c, CodeInternal, "kid subject operation failed", err.Error())
 	}
+	return mapError(c, err, "kid subject operation failed")
 }

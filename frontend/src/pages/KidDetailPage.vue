@@ -33,7 +33,7 @@
 
       <!-- Edit: the backend PUT is a full-row overwrite, so submit all fields
            (see UpdateKidReq). -->
-      <section class="bg-card rounded-xl border p-6 shadow-sm">
+      <section v-if="kid.status === KID_STATUS.ACTIVE" class="bg-card rounded-xl border p-6 shadow-sm">
         <h2 class="text-muted-foreground mt-0 mb-4 text-sm font-medium">编辑</h2>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <label class="flex flex-col gap-1 text-sm">
@@ -240,11 +240,10 @@ async function save(): Promise<void> {
   saving.value = true;
   try {
     // Full-row PUT must preserve the track, which this form does not edit.
-    await kidApi.update(id, {
+    await kidApi.update(kid.value, {
       name,
       track: kid.value.track,
       grade: form.grade,
-      expected_grade: kid.value.grade,
       gender: form.gender < 0 ? undefined : form.gender,
     });
     await load();

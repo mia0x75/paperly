@@ -22,8 +22,13 @@ export const kidApi = {
   create(req: CreateKidReq): Promise<KidCreated> {
     return apiPost<KidCreated>("/kids", req);
   },
-  update(id: number, req: UpdateKidReq): Promise<KidDetail> {
-    return apiPut<KidDetail>(`/kids/${id}`, req);
+  update(original: KidDetail, req: UpdateKidReq): Promise<KidDetail> {
+    const { id, name, grade, gender, track, status } = original;
+    return apiPut<KidDetail>(`/kids/${id}`, {
+      ...req,
+      expected_grade: grade,
+      expected_profile: { name, grade, gender, track, status },
+    });
   },
   remove(id: number): Promise<void> {
     return apiDelete<void>(`/kids/${id}`);

@@ -113,6 +113,38 @@ func TestKidServiceCreateWithSubjectsAddsMissingMandatory(t *testing.T) {
 	require.ElementsMatch(t, []int64{env.chineseID, env.mathID}, ids, "服务端强制补全必修科目")
 }
 
+func TestKidConcurrentSubjectReplacement(t *testing.T) {
+	ctx := context.Background()
+	env := newAtomicKidEnv(t)
+	created, err := env.svc.Create(ctx, CreateKidReq{Name: "小明", Grade: 10})
+	require.NoError(t, err)
+	subjects := NewKidSubjectService(env.kidRepo, repository.NewSubjectRepoSQLite(env.db), env.kidSubRepo, env.db)
+	check := KidEditCheck{ExpectedSubjectIDs: []int64{}}
+	done := make(chan error, 1)
+	go func() {
+		done <- subjects.Set(ctx, created.ID, []int64{env.physicsID}, check)
+	}()
+	_, profileErr := env.svc.UpdateWithSubjects(ctx, created.ID, UpdateKidWithSubjectsReq{
+		UpdateKidReq: UpdateKidReq{Name: "小明", Grade: 10, Track: 1, KidEditCheck: check},
+		SubjectIDs:   []int64{},
+	})
+	subjectErr := <-done
+	kid, err := env.svc.Get(ctx, created.ID)
+	require.NoError(t, err)
+	ids, err := env.kidSubRepo.ListSubjectIDs(ctx, created.ID)
+	require.NoError(t, err)
+	if profileErr == nil {
+		require.ErrorIs(t, subjectErr, domain.ErrKidChanged)
+		require.Equal(t, 1, kid.Track)
+		require.NotContains(t, ids, env.physicsID)
+	} else {
+		require.ErrorIs(t, profileErr, domain.ErrKidChanged)
+		require.NoError(t, subjectErr)
+		require.Zero(t, kid.Track)
+		require.Contains(t, ids, env.physicsID)
+	}
+}
+
 func TestKidServiceUpdateWithSubjectsCommits(t *testing.T) {
 	ctx := context.Background()
 	env := newAtomicKidEnv(t)

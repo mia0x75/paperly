@@ -11,14 +11,15 @@ import (
 // KidSubjectService manages the per-kid subject whitelist (kid_subjects) and expands
 // it into dictionary rows for the kid subject editor / upload page.
 type KidSubjectService struct {
+	txm         domain.TxManager
 	kidRepo     domain.KidRepository
 	subjectRepo domain.SubjectRepository
 	kidSubRepo  domain.KidSubjectRepository
 }
 
 // NewKidSubjectService constructs the kid×subject whitelist service.
-func NewKidSubjectService(kidRepo domain.KidRepository, subjectRepo domain.SubjectRepository, kidSubRepo domain.KidSubjectRepository) *KidSubjectService {
-	return &KidSubjectService{kidRepo: kidRepo, subjectRepo: subjectRepo, kidSubRepo: kidSubRepo}
+func NewKidSubjectService(kidRepo domain.KidRepository, subjectRepo domain.SubjectRepository, kidSubRepo domain.KidSubjectRepository, txm domain.TxManager) *KidSubjectService {
+	return &KidSubjectService{kidRepo: kidRepo, subjectRepo: subjectRepo, kidSubRepo: kidSubRepo, txm: txm}
 }
 
 // List returns the subjects currently whitelisted for the kid, ordered by sort_order
@@ -48,18 +49,18 @@ func (s *KidSubjectService) List(ctx context.Context, kidID int64) ([]*domain.Su
 //     server, so the parent can never drop a core subject.
 //
 // An empty subjectIDs is allowed: it is merged up to exactly the mandatory set.
-func (s *KidSubjectService) Set(ctx context.Context, kidID int64, subjectIDs []int64) error {
-	if err := s.ensureKid(ctx, kidID); err != nil {
-		return err
-	}
+func (s *KidSubjectService) Set(ctx context.Context, kidID int64, subjectIDs []int64, check KidEditCheck) error {
 	unique, err := validateKidSubjects(ctx, s.subjectRepo, subjectIDs)
 	if err != nil {
 		return err
 	}
-	if err := s.kidSubRepo.ReplaceAll(ctx, kidID, unique); err != nil {
-		return fmt.Errorf("replace kid %d subjects: %w", kidID, err)
-	}
-	return nil
+	return s.txm.WithinTx(ctx, func(tx domain.Tx) error {
+		subjects := s.kidSubRepo.WithTx(tx)
+		if err := check.check(ctx, kidID, s.kidRepo.WithTx(tx), subjects); err != nil {
+			return err
+		}
+		return subjects.ReplaceAll(ctx, kidID, unique)
+	})
 }
 
 // normalizeSubjectIDs deduplicates while preserving input order (stable error messages).

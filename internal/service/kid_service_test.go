@@ -259,7 +259,7 @@ func TestUpdateKidDuplicateNameRejected(t *testing.T) {
 
 func TestUpdateKidSameNameAllowed(t *testing.T) {
 	ctx := context.Background()
-	svc := NewKidService(newMemRepo(), nil, nil, nil)
+	svc := NewKidService(newMemRepo(), fakeTxManager{}, nil, nil)
 
 	created, err := svc.Create(ctx, CreateKidReq{Name: "小明", Grade: 9})
 	require.NoError(t, err)

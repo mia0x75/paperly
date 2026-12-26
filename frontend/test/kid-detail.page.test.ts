@@ -87,6 +87,11 @@ const suite: TestSuite = {
       assert(!r.text.includes("生日"), "不应出现生日行");
     }],
 
+    ["毕业后资料只读", async () => {
+      const r = await mountDetail({ get: { ...STUDENT, status: 2 } });
+      assert(!r.text.includes("保存"), "毕业后不提供保存");
+    }],
+
     ["表单预填年级为下拉选中值", async () => {
       const r = await mountDetail();
       assertIncludes(selectText(r.doc, 0), "初三", "年级下拉预填 9 对应中文");
@@ -99,6 +104,7 @@ const suite: TestSuite = {
       const body = jsonBody(r, "PUT", "/api/kids/7");
       assertEqual(body.name, "小明", "name");
       assertEqual(body.grade, 10, "grade 必须是 INTEGER 10");
+      assertEqual((body.expected_profile as typeof STUDENT).status, 1, "提交原状态");
       assertEqual(body.expected_grade, 10, "提交加载时的年级");
       assertEqual(body.track, 2, "保存基本资料应保留理科分科");
       assertEqual(typeof body.grade, "number", "grade 类型");

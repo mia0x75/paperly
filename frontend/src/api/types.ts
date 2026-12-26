@@ -101,7 +101,7 @@ export interface CreateKidReq {
  * track is required (full-row PUT): 0 undecided / 1 arts / 2 science.
  */
 export interface UpdateKidReq {
-  expected_grade?: number;
+  expected_subject_ids?: number[];
   name: string;
   grade: number;
   /** 1 male / 0 female; omitted = unset. */

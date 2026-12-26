@@ -47,6 +47,10 @@ type fakeKidSubjectRepo struct {
 	fail  bool
 }
 
+func (f *fakeKidSubjectRepo) ListSubjectIDs(_ context.Context, id int64) ([]int64, error) {
+	return f.store[id], nil
+}
+
 func (f *fakeKidSubjectRepo) WithTx(domain.Tx) domain.KidSubjectRepository { return f }
 
 func (f *fakeKidSubjectRepo) ReplaceAll(_ context.Context, kidID int64, ids []int64) error {
@@ -119,6 +123,32 @@ func TestAPICreateKidWithSubjectsAddsMandatory(t *testing.T) {
 
 	id := int64(resp["data"].(map[string]any)["id"].(float64))
 	require.ElementsMatch(t, []int64{1, 2}, kidSub.store[id], "必修科目由服务端补全")
+}
+
+func TestKidEditConflict(t *testing.T) {
+	e, repo, subs := newSubjectServer()
+	status, _ := doJSON(t, e, http.MethodPost, "/api/kids", `{"name":"小明","grade":12,"subject_ids":[1,2,3]}`)
+	require.Equal(t, http.StatusOK, status)
+	const original = `"expected_profile":{"name":"小明","grade":12,"gender":null,"track":0,"status":1}`
+	status, _ = doJSON(t, e, http.MethodPut, "/api/kids/1", `{"name":"小明","grade":12,"track":2,"subject_ids":[1,2],"expected_subject_ids":[3,2,1],`+original+`}`)
+	require.Equal(t, http.StatusOK, status)
+	for _, body := range []string{
+		`{"name":"旧","grade":12,` + original + `}`,
+		`{"name":"旧","grade":12,"subject_ids":[3],` + original + `}`,
+		`{"name":"旧","grade":12,"subject_ids":[3],"expected_subject_ids":[1,2,3]}`,
+	} {
+		status, _ = doJSON(t, e, http.MethodPut, "/api/kids/1", body)
+		require.Equal(t, http.StatusConflict, status, body)
+	}
+	repo.byID[1].Status = domain.KidStatusGraduated
+	for _, body := range []string{`{"name":"旧","grade":11,"expected_grade":12}`, `{"name":"旧","grade":11,"subject_ids":[3]}`} {
+		status, _ = doJSON(t, e, http.MethodPut, "/api/kids/1", body)
+		require.Equal(t, http.StatusConflict, status)
+	}
+	require.Equal(t, 12, repo.byID[1].Grade)
+	require.Equal(t, 2, repo.byID[1].Track)
+	require.Equal(t, "小明", repo.byID[1].Name)
+	require.ElementsMatch(t, []int64{1, 2}, subs.store[1])
 }
 
 func TestAPIUpdateKidAfterPromotion(t *testing.T) {

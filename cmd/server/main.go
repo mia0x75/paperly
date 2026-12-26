@@ -136,7 +136,7 @@ func main() {
 	kidHandler := api.NewKidHandler(kidSvc)
 	subjectSvc := service.NewSubjectServiceWithKids(subjectRepo, kidRepo, kidSubjectRepo)
 	subjectHandler := api.NewSubjectHandler(subjectSvc)
-	kidSubjectSvc := service.NewKidSubjectService(kidRepo, subjectRepo, kidSubjectRepo)
+	kidSubjectSvc := service.NewKidSubjectService(kidRepo, subjectRepo, kidSubjectRepo, db)
 	kidSubjectHandler := api.NewKidSubjectHandler(kidSubjectSvc)
 
 	// knowledge_points (settings page "knowledge point management", a one-level tree grouped

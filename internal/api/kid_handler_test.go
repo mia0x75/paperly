@@ -136,7 +136,7 @@ func (r *apiTestRepo) UpdatePinHash(_ context.Context, id int64, hash string) er
 
 func newTestServer() *echo.Echo {
 	e := echo.New()
-	h := NewKidHandler(service.NewKidService(newAPITestRepo(), nil, nil, nil))
+	h := NewKidHandler(service.NewKidService(newAPITestRepo(), fakeTxManager{}, nil, nil))
 	h.RegisterRoutes(e.Group("/api"))
 	return e
 }

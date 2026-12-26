@@ -46,6 +46,7 @@ var (
 	// ErrInvalidInput: invalid input (empty name, malformed PIN, ...).
 	ErrInvalidInput = errors.New("invalid input")
 	ErrGradeChanged = errors.New("kid grade changed")
+	ErrKidChanged   = errors.New("kid profile or subjects changed")
 	// ErrAccessCodeCollision: access_code still collides after the max retries.
 	ErrAccessCodeCollision = errors.New("access_code collision after max retries")
 	// ErrDuplicateName: the kid name is taken (table-wide unique, including deleted/graduated).
