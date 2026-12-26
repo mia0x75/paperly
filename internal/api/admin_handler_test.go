@@ -232,6 +232,7 @@ func TestAdminListBackups(t *testing.T) {
 	require.Equal(t, http.StatusOK, status)
 	data := resp["data"].(map[string]any)
 	require.Equal(t, float64(0), data["total"])
+	require.NotContains(t, data, "warning")
 	require.False(t, data["has_backup"].(bool), "has_backup=false is what means \"never backed up\"")
 
 	env.metric.hasAt = true
@@ -255,6 +256,29 @@ func TestAdminListBackupsWithoutMetrics(t *testing.T) {
 	at, err := time.Parse(time.RFC3339, created["data"].(map[string]any)["created_at"].(string))
 	require.NoError(t, err)
 	require.Equal(t, at.Local().Format("2006-01-02 15:04"), data["last_backup_at"])
+}
+
+func TestAdminListBackupsWarnsOnlyWhenPartial(t *testing.T) {
+	env := newAdminTestEnv(t)
+	status, result := doJSON(t, env.echo, http.MethodPost, "/api/admin/backup", "")
+	require.Equal(t, http.StatusOK, status)
+	m := result["data"].(map[string]any)
+	broken := "daily"
+	if m["tier"] == broken {
+		broken = "weekly"
+	}
+	root := filepath.Join(env.dataDir, "backup")
+	require.NoError(t, os.WriteFile(filepath.Join(root, broken), nil, 0o600))
+	status, result = doJSON(t, env.echo, http.MethodGet, "/api/admin/backups", "")
+	require.Equal(t, http.StatusOK, status)
+	data := result["data"].(map[string]any)
+	require.NotEmpty(t, data["warning"])
+	require.NotContains(t, data["warning"], root)
+	require.Equal(t, float64(1), data["total"])
+	require.Equal(t, m["file_name"], data["items"].([]any)[0].(map[string]any)["file_name"])
+	require.NoError(t, os.RemoveAll(filepath.Join(root, m["tier"].(string))))
+	status, _ = doJSON(t, env.echo, http.MethodGet, "/api/admin/backups", "")
+	require.Equal(t, http.StatusInternalServerError, status)
 }
 
 func TestAdminHealth(t *testing.T) {

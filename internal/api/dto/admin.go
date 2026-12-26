@@ -31,6 +31,7 @@ type BackupListResponse struct {
 	// LastAt only has a value when HasBackup is true (no backup means there is no "most recent backup time").
 	LastAt    string `json:"last_backup_at"`
 	HasBackup bool   `json:"has_backup"`
+	Warning   string `json:"warning,omitempty"`
 }
 
 // NewBackupCreated assembles the backup receipt DTO.

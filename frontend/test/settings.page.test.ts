@@ -182,6 +182,19 @@ const suite: TestSuite = {
       assert(r.calls.some(c => c.url.endsWith("/download")), "小备份直接下载");
     }],
 
+    ["快照列表不完整时展示警告并保留可用下载", async () => {
+      const warning = "部分备份目录无法读取";
+      const items = [{ ...BACKUPS.items[0], total_bytes: 1024 }];
+      const r = await mountPage(StoragePage, {
+        path: "/storage", responses: { ...RESPONSES, "/api/admin/backups": { ...BACKUPS, items, warning } },
+      });
+      await flush();
+      assertIncludes(r.text, warning, "提示列表可能不完整");
+      clickButton(r.doc, "下载");
+      await flush();
+      assert(r.calls.some(c => c.url.endsWith(`/${items[0]!.file_name}/download`)), "其余备份仍可下载");
+    }],
+
     ["非流式下载大快照或总大小未知时，先提示复制路径并允许取消", async () => {
       for (const total_bytes of [256 * 1024 ** 2, undefined]) {
         const timestamp = "20260930_030000";

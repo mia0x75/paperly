@@ -623,6 +623,61 @@ func TestBackupRetentionTiersIndependent(t *testing.T) {
 	require.Len(t, daily, 4, "daily 3+1=4 未超 7 不该删")
 }
 
+func TestBackupTierFailureIsIsolated(t *testing.T) {
+	svc, _, _, _ := newTestService(t, fixedNow())
+	weekly := filepath.Join(svc.backupRoot(), "weekly")
+	require.NoError(t, os.MkdirAll(weekly, 0o750))
+	for i := 0; i <= WeeklyKeep; i++ {
+		seedSnapshot(t, weekly, fixedNow().Add(time.Duration(i)*time.Second).Format(backupTimestampLayout))
+	}
+	// A file in place of a tier directory makes ReadDir fail even as root.
+	require.NoError(t, os.WriteFile(filepath.Join(svc.backupRoot(), "daily"), nil, 0o600))
+	const name = "paperly_20260928_030004.db"
+	t.Run("list", func(t *testing.T) {
+		items, err := svc.List()
+		require.ErrorContains(t, err, "daily")
+		require.NotEmpty(t, items)
+		require.Equal(t, name, items[0].FileName)
+	})
+	t.Run("export", func(t *testing.T) {
+		r, err := svc.StreamExport(t.Context(), name)
+		require.NoError(t, err)
+		require.Contains(t, tarNames(t, r), "weekly/"+name)
+		_, err = svc.StreamExport(t.Context(), "paperly_20260929_000000.db")
+		require.ErrorContains(t, err, "daily")
+		require.NotErrorIs(t, err, ErrBackupNotFound)
+	})
+	t.Run("retention", func(t *testing.T) {
+		n, err := svc.applyRetention(nil)
+		require.ErrorContains(t, err, "daily")
+		require.Equal(t, 1, n)
+		require.NoFileExists(t, filepath.Join(weekly, "paperly_20260928_030000.db"))
+		require.FileExists(t, filepath.Join(weekly, name))
+	})
+}
+
+func TestBackupUnreadableManifestKeepsReadableSibling(t *testing.T) {
+	svc, _, _, _ := newTestService(t, fixedNow())
+	dir := filepath.Join(svc.backupRoot(), "weekly")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	seedSnapshot(t, dir, "20260928_030000")
+	seedSnapshot(t, dir, "20260928_030001")
+	p := filepath.Join(dir, "paperly_20260928_030000.manifest.json")
+	require.NoError(t, os.Chmod(p, 0))
+	defer func() { require.NoError(t, os.Chmod(p, 0o600)) }()
+	if _, err := os.ReadFile(p); err == nil {
+		t.Skip("filesystem permits reading mode 000 files")
+	}
+	items, err := svc.List()
+	require.ErrorIs(t, err, os.ErrPermission)
+	require.Len(t, items, 1)
+	r, err := svc.StreamExport(t.Context(), items[0].FileName)
+	require.NoError(t, err)
+	require.Contains(t, tarNames(t, r), "weekly/paperly_20260928_030001.db")
+	_, err = svc.StreamExport(t.Context(), "paperly_20260928_030000.db")
+	require.ErrorIs(t, err, os.ErrPermission)
+}
+
 func TestBackupListCrossTierSortedByTime(t *testing.T) {
 	now := time.Date(2026, 9, 10, 3, 0, 0, 0, time.UTC)
 	svc, _, _, dir := newTestService(t, now)

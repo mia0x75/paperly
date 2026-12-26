@@ -60,6 +60,7 @@
 
       <div>
         <p v-if="backupNotice" role="status" class="mb-2 text-sm">{{ backupNotice }}</p>
+        <p v-if="backups.warning" role="status" class="mb-2 text-sm">{{ backups.warning }}</p>
         <h3 class="text-muted-foreground mb-2 text-sm font-normal">
           备份快照（{{ backups.items.length }} 份）
         </h3>

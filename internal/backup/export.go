@@ -61,17 +61,21 @@ func (s *Service) StreamExport(ctx context.Context, fileName string) (io.ReadClo
 
 // resolveBackup finds fileName across the three tier directories.
 func (s *Service) resolveBackup(ctx context.Context, fileName string) (Manifest, error) {
+	var failures error
 	for _, t := range tierOrder {
 		dir := filepath.Join(s.backupRoot(), string(t))
 		snapshots, err := listBackupFiles(dir)
 		if err != nil {
-			return Manifest{}, err
+			failures = errors.Join(failures, err)
 		}
 		for _, m := range snapshots {
 			if m.DBFile == fileName {
 				return m, s.verifyExportAssets(ctx, dir, m)
 			}
 		}
+	}
+	if failures != nil {
+		return Manifest{}, failures
 	}
 	return Manifest{}, fmt.Errorf("%w: %s", ErrBackupNotFound, fileName)
 }

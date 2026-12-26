@@ -126,6 +126,7 @@ export interface BackupItem {
 
 export interface BackupList {
   items: BackupItem[];
+  warning?: string;
   total: number;
   last_backup_at: string;
   has_backup: boolean;

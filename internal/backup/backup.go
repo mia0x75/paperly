@@ -355,7 +355,8 @@ func (s *Service) applyRetention(next *Manifest) (int, error) {
 			continue
 		}
 		if err != nil {
-			return pruned, errors.Join(failures, err)
+			failures = errors.Join(failures, err)
+			continue
 		}
 		for _, entry := range entries {
 			n := entry.Name()
@@ -374,7 +375,7 @@ func (s *Service) applyRetention(next *Manifest) (int, error) {
 		}
 		snapshots, err := listBackupFiles(dir)
 		if err != nil {
-			return pruned, errors.Join(failures, err)
+			failures = errors.Join(failures, err)
 		}
 		sort.SliceStable(snapshots, func(i, j int) bool {
 			return snapshots[i].retentionOrder() > snapshots[j].retentionOrder()
@@ -471,7 +472,7 @@ func readSnapshotManifest(dir, ts, name string) (Manifest, error) {
 	return m, nil
 }
 
-// listBackupFiles returns validated manifests, newest first.
+// listBackupFiles returns validated manifests, newest first, even on partial read failures.
 func listBackupFiles(dir string) ([]Manifest, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -481,6 +482,13 @@ func listBackupFiles(dir string) ([]Manifest, error) {
 		return nil, fmt.Errorf("read backup dir %s: %w", dir, err)
 	}
 	var snapshots []Manifest
+	var failures error
+	// Missing or invalid manifests are unpublished snapshots. Report actual I/O failures.
+	recordReadError := func(err error) {
+		if _, ok := errors.AsType[*os.PathError](err); ok && !errors.Is(err, os.ErrNotExist) {
+			failures = errors.Join(failures, err)
+		}
+	}
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
@@ -491,15 +499,18 @@ func listBackupFiles(dir string) ([]Manifest, error) {
 			ts := n[len(backupFilePrefix) : len(n)-3]
 			m, err := readSnapshotManifest(dir, ts, backupFilePrefix+ts+".manifest.json")
 			if err != nil {
+				recordReadError(err)
 				continue
 			}
 			st, err := e.Info()
 			if err != nil || !st.Mode().IsRegular() || st.Size() != m.DBBytes {
+				recordReadError(err)
 				continue
 			}
 			if m.AssetsBytes > 0 {
 				assets, err := os.Lstat(filepath.Join(dir, copiedDirName("assets", ts)))
 				if err != nil || !assets.IsDir() {
+					recordReadError(err)
 					continue
 				}
 			}
@@ -507,18 +518,18 @@ func listBackupFiles(dir string) ([]Manifest, error) {
 		}
 	}
 	slices.Reverse(snapshots) // os.ReadDir sorts timestamped names oldest first.
-	return snapshots, nil
+	return snapshots, failures
 }
 
-// List serves GET /api/admin/backups: every tier, each in descending timestamp
-// order.
+// List returns the readable snapshots across all tiers and any errors from incomplete tiers.
 func (s *Service) List() ([]Info, error) {
 	var out []Info
+	var failures error
 	for _, t := range tierOrder {
 		dir := filepath.Join(s.backupRoot(), string(t))
 		snapshots, err := listBackupFiles(dir)
 		if err != nil {
-			return nil, err
+			failures = errors.Join(failures, err)
 		}
 		for _, m := range snapshots {
 			info := Info{Timestamp: m.Timestamp, Tier: m.Tier, FileName: m.DBFile,
@@ -532,7 +543,7 @@ func (s *Service) List() ([]Info, error) {
 	// Descending unified across tiers by timestamp — the parent cares about "the
 	// most recent backups", not the tier.
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Timestamp > out[j].Timestamp })
-	return out, nil
+	return out, failures
 }
 
 // LastBackupAt returns the most recent successful backup time (health page item

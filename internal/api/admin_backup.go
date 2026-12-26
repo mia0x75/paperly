@@ -64,9 +64,9 @@ func (h *AdminHandler) CreateBackup(c *echo.Context) error {
 
 // ListBackups handles GET /api/admin/backups.
 func (h *AdminHandler) ListBackups(c *echo.Context) error {
-	items, err := h.backup.List()
-	if err != nil {
-		return fail(c, CodeInternal, "failed to read backup list", err.Error())
+	items, listErr := h.backup.List()
+	if listErr != nil && len(items) == 0 {
+		return fail(c, CodeInternal, "failed to read backup list", listErr.Error())
 	}
 	lastAt, has, err := h.backup.LastBackupAt(c.Request().Context())
 	if err != nil {
@@ -78,5 +78,10 @@ func (h *AdminHandler) ListBackups(c *echo.Context) error {
 			has = err == nil
 		}
 	}
-	return ok(c, dto.NewBackupListResponse(items, lastAt, has))
+	result := dto.NewBackupListResponse(items, lastAt, has)
+	if listErr != nil {
+		c.Logger().WarnContext(c.Request().Context(), "incomplete backup list", "error", listErr)
+		result.Warning = "部分备份无法读取，列表可能不完整。请检查备份目录和读取权限。"
+	}
+	return ok(c, result)
 }
