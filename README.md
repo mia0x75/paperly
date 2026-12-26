@@ -58,7 +58,10 @@ docker compose up -d
 
 ### 本机构建
 
+首次检出或 `frontend/bun.lock` 更新后，先在仓库根目录安装前端依赖。开发环境也需要这一步。
+
 ```bash
+(cd frontend && bun install --frozen-lockfile)
 make build     # 前端(Bun) + 后端 一并编译到 bin/paperly
 ./bin/paperly  # 默认监听 :8080，数据目录 <可执行文件目录>/data
 ```

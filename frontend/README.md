@@ -3,13 +3,13 @@
 To install dependencies:
 
 ```bash
-bun install
+bun install --frozen-lockfile
 ```
 
-To run:
+To start the development proxy (run the backend separately):
 
 ```bash
-bun run index.ts
+bun run dev
 ```
 
-This project was created using `bun init` in bun v1.4.2. [Bun](https://bun.com) is a fast all-in-one JavaScript runtime.
+Run `bun run build` to generate `../internal/web/dist` for the Go server.
