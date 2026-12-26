@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -49,6 +50,54 @@ func TestGradeEnqueueSurvivesTaskCleanup(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, ok)
 	}
+}
+
+func TestGradeEnqueueAfterRetryLimit(t *testing.T) {
+	ctx, db := t.Context(), openTestDB(t)
+	r, kids := NewTaskRepoSQLite(db), NewKidRepoSQLite(db)
+	id, err := kids.Insert(ctx, newTestKid("小明", "test1234"))
+	require.NoError(t, err)
+	year := domain.CurrentSchoolYear(time.Now()) + 1
+	task := &domain.Task{Kind: domain.TaskKindAdvanceGrade, Detail: fmt.Sprintf(
+		`{"kid_id":%d,"enrolled_year":%d,"enrolled_grade":9,"target_grade":10}`, id, year)}
+	enqueue := func() bool {
+		ok, err := r.InsertGradeOnce(ctx, id, year, task)
+		require.NoError(t, err)
+		return ok
+	}
+	exhaust := func() {
+		for range domain.TaskMaxRetryCount {
+			require.False(t, enqueue())
+			current, err := r.Claim(ctx)
+			require.NoError(t, err)
+			require.False(t, enqueue())
+			require.NoError(t, r.Fail(ctx, current.ID, "temporary", true))
+		}
+	}
+	require.True(t, enqueue())
+	exhaust()
+
+	results := make(chan bool, 2)
+	for range cap(results) {
+		go func() {
+			ok, err := r.InsertGradeOnce(ctx, id, year, task)
+			if err != nil {
+				t.Error(err)
+			}
+			results <- ok
+		}()
+	}
+	require.NotEqual(t, <-results, <-results, "only one maintenance pass should enqueue a replacement")
+	exhaust()
+	_, err = db.Write().ExecContext(ctx, `UPDATE tasks SET finished_at=datetime('now','-31 days')`)
+	require.NoError(t, err)
+	n, err := r.ClearOlderThan(ctx, 30)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, n)
+	require.True(t, enqueue())
+	exhaust()
+	require.NoError(t, kids.AdvanceGrade(ctx, id, 9, year-1, 10, year))
+	require.False(t, enqueue())
 }
 
 func TestRestartRecoversOnlyRunning(t *testing.T) {
