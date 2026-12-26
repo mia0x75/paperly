@@ -276,6 +276,16 @@ func TestKnowledgePointRepoDeleteCascadesWithSubject(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrNotFound, "知识点应随科目级联删除")
 }
 
+func TestSubjectRepoInsertConflict(t *testing.T) {
+	ctx := context.Background()
+	repo := NewSubjectRepoSQLite(openTestDB(t))
+	newTestSubject(t, repo, "math", "数学", domain.SubjectSourceUser)
+	_, err := repo.Insert(ctx, &domain.Subject{Code: "math", Name: "Math"})
+	require.ErrorIs(t, err, domain.ErrInvalidInput)
+	_, err = repo.Insert(ctx, &domain.Subject{Code: "other", Name: "数学"})
+	require.ErrorIs(t, err, domain.ErrInvalidInput)
+}
+
 func TestSubjectRepoWriteOperations(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)

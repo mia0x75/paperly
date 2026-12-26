@@ -121,30 +121,25 @@ func (s *SubjectService) Create(ctx context.Context, name string) (*domain.Subje
 		return nil, err
 	}
 
-	code, err := deriveSubjectCode(trimmed)
-	if err != nil {
-		return nil, err
-	}
-
 	// Duplicate names are rejected in the service layer: code and name could both
 	// collide in the DB, and showing parents a raw "UNIQUE constraint failed" is useless.
 	existing, err := s.repo.List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list subjects before insert: %w", err)
 	}
+	used := make(map[string]bool, len(existing))
+	order := 0
 	for _, sub := range existing {
 		if sub.Name == trimmed {
 			return nil, fmt.Errorf("%w: subject %q already exists", domain.ErrInvalidInput, trimmed)
 		}
+		used[sub.Code] = true
+		order = max(order, sub.SortOrder)
 	}
-
-	// sort_order is the current max +1 so new subjects land at the end instead of
-	// disrupting the order parents are used to (the frontend lists "my subjects" in order).
-	order := 0
-	for _, sub := range existing {
-		if sub.SortOrder > order {
-			order = sub.SortOrder
-		}
+	base := deriveSubjectCode(trimmed)
+	code := base
+	for suffix := 2; used[code]; suffix++ {
+		code = fmt.Sprintf("%s_%d", base, suffix)
 	}
 
 	created := &domain.Subject{
@@ -273,15 +268,11 @@ func validateSubjectName(name string) (string, error) {
 // lowercased directly; a name containing Chinese falls back to "u" + a stable short
 // hash. A random suffix is not used — it would change the code on every rebuild and
 // make the association with existing exams/knowledge-points unreadable.
-func deriveSubjectCode(name string) (string, error) {
-	var ascii strings.Builder
-	for _, r := range name {
-		if r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
-			ascii.WriteRune(unicode.ToLower(r))
-		}
-	}
-	if ascii.Len() > 0 && ascii.Len() <= 32 {
-		return ascii.String(), nil
+func deriveSubjectCode(name string) string {
+	if strings.IndexFunc(name, func(r rune) bool {
+		return r > unicode.MaxASCII || (!unicode.IsLetter(r) && !unicode.IsDigit(r))
+	}) < 0 {
+		return strings.ToLower(name)
 	}
 	// FNV-1a 32-bit: short and stable.
 	const (
@@ -293,5 +284,5 @@ func deriveSubjectCode(name string) (string, error) {
 		h ^= uint32(r)
 		h *= prime32
 	}
-	return fmt.Sprintf("u%08x", h), nil
+	return fmt.Sprintf("u%08x", h)
 }

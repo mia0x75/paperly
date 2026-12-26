@@ -569,6 +569,22 @@ func TestSubjectServiceCreateDerivesCode(t *testing.T) {
 	require.Len(t, repo.rows, 1, "重名不得插进去")
 }
 
+func TestSubjectServiceCreateDistinctCodes(t *testing.T) {
+	ctx := context.Background()
+	repo := &fakeSubjectRepo{rows: []*domain.Subject{{Code: "math", Name: "数学"}}}
+	svc := NewSubjectService(repo)
+	used := map[string]bool{"math": true}
+	for _, name := range []string{"物理1", "化学1", "1", "Math", "MATH"} {
+		sub, err := svc.Create(ctx, name)
+		require.NoError(t, err)
+		require.False(t, used[sub.Code], "重复编码: %s", sub.Code)
+		used[sub.Code] = true
+		if name == "1" {
+			require.Equal(t, "1", sub.Code)
+		}
+	}
+}
+
 func TestSubjectServiceDeleteSystemSubjectForbidden(t *testing.T) {
 	ctx := context.Background()
 	repo := &fakeSubjectRepo{

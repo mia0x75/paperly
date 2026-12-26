@@ -147,10 +147,19 @@ func (r *SubjectRepoSQLite) Insert(ctx context.Context, s *domain.Subject) (int6
 		mask = domain.MaskAll
 	}
 	res, err := r.writeExt().ExecContext(ctx,
-		`INSERT INTO subjects (code, name, sort_order, source, mask, mandatory) VALUES (?, ?, ?, ?, ?, ?)`,
-		s.Code, s.Name, s.SortOrder, domain.SubjectSourceUser, mask, s.Mandatory)
+		`INSERT INTO subjects (code, name, sort_order, source, mask, mandatory)
+		 SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM subjects WHERE name = ?)
+		 ON CONFLICT(code) DO NOTHING`,
+		s.Code, s.Name, s.SortOrder, domain.SubjectSourceUser, mask, s.Mandatory, s.Name)
 	if err != nil {
 		return 0, fmt.Errorf("insert subject %s: %w", s.Code, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("subject rows affected: %w", err)
+	}
+	if n == 0 {
+		return 0, fmt.Errorf("%w: subject name or code already exists", domain.ErrInvalidInput)
 	}
 	id, err := res.LastInsertId()
 	if err != nil {
