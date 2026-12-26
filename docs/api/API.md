@@ -37,8 +37,8 @@
 | 11 | POST   | `/api/kids/:id/restore`                  | 恢复孩子 |
 | 12 | GET    | `/api/settings/image`                    | 图片压缩设置；环境变量生效时返回 `read_only_env: "PAPERLY_IMAGE_COMPRESS_PRESET"` |
 | 13 | PUT    | `/api/settings/image`                    | 保存图片压缩设置；环境变量生效时返回 409，不写配置文件 |
-| 14 | GET    | `/api/tasks`                             | 任务列表 |
-| 15 | GET    | `/api/tasks/:id`                         | 任务详情 |
+| 14 | GET    | `/api/tasks`                             | 任务列表；`can_retry`、`can_recover` 分别表示可重试、可恢复一次 |
+| 15 | GET    | `/api/tasks/:id`                         | 任务详情，包含与列表一致的操作标志 |
 | 16 | POST   | `/api/tasks/:id/retry`                   | 重试任务 |
 | 17 | POST   | `/api/tasks/clear-finished`              | 清已完成任务 |
 | 18 | GET    | `/api/dashboard`                         | 家长 Dashboard |

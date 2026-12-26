@@ -70,6 +70,9 @@ export const settingsApi = {
   retryTask(id: number): Promise<TaskDetail> {
     return apiPost<TaskDetail>(`/tasks/${id}/retry`);
   },
+  recoverReorder(id: number): Promise<TaskDetail> {
+    return apiPost<TaskDetail>(`/tasks/${id}/recover`);
+  },
   clearFinishedTasks(): Promise<{ deleted: number }> {
     return apiPost<{ deleted: number }>("/tasks/clear-finished");
   },

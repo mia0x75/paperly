@@ -44,16 +44,21 @@
         <span v-if="t.retry_count > 0" class="text-muted-foreground text-sm font-normal">
           重试 {{ t.retry_count }} 次
         </span>
+        <span v-if="t.status === TASK_STATUS.failed && !t.can_retry" class="text-muted-foreground text-xs">
+          {{ t.can_recover ? "重试次数已耗尽，请先排除故障，仅可恢复一次" : "重试次数已耗尽" }}
+        </span>
         <span class="ml-auto flex items-center gap-2">
           <Button variant="ghost" size="sm" icon="description" @click="openDetail(t.id)">日志</Button>
           <Button
-            v-if="t.status === TASK_STATUS.failed"
+            v-if="t.status === TASK_STATUS.failed && (t.can_retry || t.can_recover)"
             variant="ghost"
             size="sm"
             icon="refresh"
-            @click="retry(t.id)"
+            :loading="retrying === t.id"
+            :disabled="retrying !== null"
+            @click="retry(t)"
           >
-            重试
+            {{ t.can_recover ? "恢复一次" : "重试" }}
           </Button>
         </span>
       </li>
@@ -180,7 +185,7 @@
     <ConfirmDialog
       :show="clearOpen"
       title="清理已完成任务"
-      message="将删除所有已完成/已跳过/已取消的任务记录，进行中的任务不受影响。"
+      message="将删除所有已完成和已跳过的任务记录，其他任务不受影响。"
       confirm-label="清理"
       :loading="clearing"
       @cancel="clearOpen = false"
@@ -252,7 +257,8 @@ const prettyPayload = computed<string>(() => {
   }
 });
 
-const canClear = computed<boolean>(() => tasks.value.length > 0);
+const canClear = ref(false);
+const retrying = ref<number | null>(null);
 
 const hasError = computed<boolean>(
   () => detail.value !== null && (detail.value.status === TASK_STATUS.failed || detail.value.last_error !== ""),
@@ -346,6 +352,9 @@ async function load(): Promise<void> {
   try {
     const res = await settingsApi.tasks({ status: queryStatus(), cursor: 0, limit: 50 });
     tasks.value = res.items;
+    canClear.value = [TASK_STATUS.done, TASK_STATUS.skipped].some(s =>
+      (res.counts[s] ?? 0) > 0 || res.items.some(t => t.status === s),
+    );
     nextCursor.value = res.next_cursor;
     hasMore.value = res.has_more;
   } catch (e) {
@@ -369,12 +378,17 @@ async function loadMore(): Promise<void> {
   }
 }
 
-async function retry(id: number): Promise<void> {
+async function retry(task: TaskSummary): Promise<void> {
+  if (retrying.value !== null) return;
+  retrying.value = task.id;
   try {
-    await settingsApi.retryTask(id);
+    if (task.can_recover) await settingsApi.recoverReorder(task.id);
+    else await settingsApi.retryTask(task.id);
     await load();
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    retrying.value = null;
   }
 }
 

@@ -17,6 +17,7 @@ import StoragePage from "../src/pages/settings/StoragePage.vue";
 import ImageSettingsPage from "../src/pages/settings/ImageSettingsPage.vue";
 import KidsAuthPage from "../src/pages/settings/KidsAuthPage.vue";
 import TasksPage from "../src/pages/settings/TasksPage.vue";
+import { taskCases } from "./tasks.page.test";
 import SubjectsPage from "../src/pages/settings/SubjectsPage.vue";
 import KnowledgePointsPage from "../src/pages/settings/KnowledgePointsPage.vue";
 import SystemPage from "../src/pages/settings/SystemPage.vue";
@@ -127,6 +128,7 @@ function clickButton(doc: Document, label: string): void {
 const suite: TestSuite = {
   name: "设置子页（7 个独立顶层页）",
   cases: [
+    ...taskCases,
     ["手动刷新在快速响应后仍显示加载反馈", async () => {
       const r = await storage();
       clickButton(r.doc, "刷新");

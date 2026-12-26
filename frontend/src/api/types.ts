@@ -590,6 +590,8 @@ export interface TaskSummary {
   status: number;
   priority: number;
   retry_count: number;
+  can_retry: boolean;
+  can_recover: boolean;
   created_at: string;
 }
 

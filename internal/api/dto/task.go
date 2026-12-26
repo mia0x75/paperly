@@ -27,6 +27,8 @@ type TaskSummary struct {
 	Status     int    `json:"status"`
 	Priority   int    `json:"priority"`
 	RetryCount int    `json:"retry_count"`
+	CanRetry   bool   `json:"can_retry"`
+	CanRecover bool   `json:"can_recover"`
 	CreatedAt  string `json:"created_at"`
 }
 
@@ -84,6 +86,8 @@ func NewTaskSummary(t *domain.Task) TaskSummary {
 		Status:     t.Status,
 		Priority:   t.Priority,
 		RetryCount: t.RetryCount,
+		CanRetry:   t.Status == domain.TaskStatusFailed && t.RetryCount < domain.TaskMaxRetryCount,
+		CanRecover: t.Status == domain.TaskStatusFailed && t.Kind == domain.TaskKindReorderPages && t.RetryCount == domain.TaskMaxRetryCount,
 		CreatedAt:  formatTaskTime(t.CreatedAt),
 	}
 }
