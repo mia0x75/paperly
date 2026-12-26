@@ -2,11 +2,21 @@ package storage
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestReorderPayloadCompatibility(t *testing.T) {
+	const raw = `{"exam_id":7,"task_dir":"assets/tmp/a","temp_files":[{"path":"new.webp","sha256":"abc"}],"final_order":["new_0","9"],"page_files":{"9":"old.webp"},"delete_page_ids":[8]}`
+	var detail ReorderPagesDetail
+	require.NoError(t, json.Unmarshal([]byte(raw), &detail))
+	b, err := json.Marshal(detail)
+	require.NoError(t, err)
+	require.JSONEq(t, raw, string(b))
+}
 
 func TestSniffExtension(t *testing.T) {
 	cases := []struct {

@@ -58,12 +58,12 @@ func lastTask(t *testing.T, pageRepo *mockPageRepo) *domain.Task {
 }
 
 // parseDetail parses an enqueued task's detail (structurally identical to the worker side).
-func parseDetail(t *testing.T, task *domain.Task) reorderPagesDetail {
+func parseDetail(t *testing.T, task *domain.Task) storage.ReorderPagesDetail {
 	t.Helper()
 	require.Equal(t, domain.TaskKindReorderPages, task.Kind)
 	require.Equal(t, pagesOpsPriority, task.Priority)
 	require.Equal(t, domain.TaskStatusPending, task.Status)
-	var d reorderPagesDetail
+	var d storage.ReorderPagesDetail
 	require.NoError(t, json.Unmarshal([]byte(task.Detail), &d))
 	return d
 }

@@ -80,7 +80,7 @@ func makeTaskDir(t *testing.T, dataDir, rel string) {
 
 // Builds a kind=5 task (detail serialized directly from the struct, ensuring
 // isomorphism with service).
-func writeReorderTask(t *testing.T, d *reorderPagesDetail) *domain.Task {
+func writeReorderTask(t *testing.T, d *storage.ReorderPagesDetail) *domain.Task {
 	t.Helper()
 	raw, err := json.Marshal(d)
 	require.NoError(t, err)
@@ -102,9 +102,9 @@ func TestReorderVerifiesNewPageBeforeInsert(t *testing.T) {
 	for _, scene := range []string{"missing", "wrong", "wrong with marker", "landed"} {
 		t.Run(scene, func(t *testing.T) {
 			deps, dir, store := reorderDeps(t)
-			task := writeReorderTask(t, &reorderPagesDetail{
+			task := writeReorderTask(t, &storage.ReorderPagesDetail{
 				ExamID: 14, TaskDir: "assets/tmp/lost", FinalOrder: []string{"new_0"},
-				TempFiles: []reorderTempFile{{Path: "assets/tmp/lost/new_0.webp", SHA256: reorderSHA("NEW")}},
+				TempFiles: []storage.ReorderTempFile{{Path: "assets/tmp/lost/new_0.webp", SHA256: reorderSHA("NEW")}},
 			})
 			if scene == "landed" {
 				seedReorderFS(t, dir, 14, "NEW")
@@ -130,9 +130,9 @@ func TestReorderRejectsConflictingNewPageRow(t *testing.T) {
 	deps, dir, store := reorderDeps(t)
 	store.existing = []*domain.Page{{ID: 101, PageIndex: 1, SHA256: reorderSHA("OLD")}}
 	seedReorderFS(t, dir, 14, "NEW")
-	task := writeReorderTask(t, &reorderPagesDetail{
+	task := writeReorderTask(t, &storage.ReorderPagesDetail{
 		ExamID: 14, TaskDir: "assets/tmp/lost", FinalOrder: []string{"new_0"},
-		TempFiles: []reorderTempFile{{Path: "assets/tmp/lost/new_0.webp", SHA256: reorderSHA("NEW")}},
+		TempFiles: []storage.ReorderTempFile{{Path: "assets/tmp/lost/new_0.webp", SHA256: reorderSHA("NEW")}},
 	})
 	require.Error(t, handleReorderPages(t.Context(), deps, task))
 	require.Zero(t, store.calls)
@@ -142,7 +142,7 @@ func TestReorderMissingWorkspaceRejectsUndeletedPage(t *testing.T) {
 	deps, dir, store := reorderDeps(t)
 	store.existing = []*domain.Page{{ID: 101, PageIndex: 1, SHA256: reorderSHA("A")}}
 	seedReorderFS(t, dir, 14, "A", "B")
-	task := writeReorderTask(t, &reorderPagesDetail{
+	task := writeReorderTask(t, &storage.ReorderPagesDetail{
 		ExamID: 14, TaskDir: "assets/tmp/lost", FinalOrder: []string{"101"}, DeletePageIDs: []int64{102},
 		PageFiles: map[int64]string{101: "assets/exams/14/page_001.webp", 102: "assets/exams/14/page_002.webp"},
 	})
@@ -152,7 +152,7 @@ func TestReorderMissingWorkspaceRejectsUndeletedPage(t *testing.T) {
 func TestReorderMissingWorkspaceVerifiesLegacySwap(t *testing.T) {
 	deps, dir, store := reorderDeps(t)
 	store.existing = []*domain.Page{{ID: 102, PageIndex: 1, SHA256: reorderSHA("B")}, {ID: 101, PageIndex: 2, SHA256: reorderSHA("A")}}
-	task := writeReorderTask(t, &reorderPagesDetail{
+	task := writeReorderTask(t, &storage.ReorderPagesDetail{
 		ExamID: 14, TaskDir: "assets/tmp/lost", FinalOrder: []string{"102", "101"},
 		PageFiles: map[int64]string{101: "assets/exams/14/page_001.webp", 102: "assets/exams/14/page_002.webp"},
 	})
@@ -175,7 +175,7 @@ func TestHandleReorderPagesDeleteAndSwap(t *testing.T) {
 
 	// Delete page_002; final order [page3, page1]—page1 must move into the final
 	// name just vacated by the deleted page_002.
-	task := writeReorderTask(t, &reorderPagesDetail{
+	task := writeReorderTask(t, &storage.ReorderPagesDetail{
 		ExamID:        14,
 		TaskDir:       "assets/tmp/tok1",
 		FinalOrder:    []string{"103", "101"},
@@ -198,9 +198,9 @@ func TestHandleReorderPagesDeleteAndSwap(t *testing.T) {
 
 func replacementTask(t *testing.T) *domain.Task {
 	t.Helper()
-	return writeReorderTask(t, &reorderPagesDetail{
+	return writeReorderTask(t, &storage.ReorderPagesDetail{
 		ExamID: 14, TaskDir: "assets/tmp/retry", DeletePageIDs: []int64{101},
-		TempFiles:  []reorderTempFile{{Path: "assets/tmp/retry/new_0.webp", SHA256: reorderSHA("NEW")}},
+		TempFiles:  []storage.ReorderTempFile{{Path: "assets/tmp/retry/new_0.webp", SHA256: reorderSHA("NEW")}},
 		FinalOrder: []string{"new_0"}, PageFiles: map[int64]string{101: "assets/exams/14/page_001.webp"},
 	})
 }
@@ -305,10 +305,10 @@ func TestHandleReorderPagesWithNewFile(t *testing.T) {
 	require.NoError(t, os.MkdirAll(tempDir, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "new_0.webp"), []byte("NEW"), 0o640))
 
-	task := writeReorderTask(t, &reorderPagesDetail{
+	task := writeReorderTask(t, &storage.ReorderPagesDetail{
 		ExamID:     14,
 		TaskDir:    "assets/tmp/tok2",
-		TempFiles:  []reorderTempFile{{Path: "assets/tmp/tok2/new_0.webp", SHA256: reorderSHA("NEW")}},
+		TempFiles:  []storage.ReorderTempFile{{Path: "assets/tmp/tok2/new_0.webp", SHA256: reorderSHA("NEW")}},
 		FinalOrder: []string{"101", "new_0"},
 		PageFiles:  map[int64]string{101: "assets/exams/14/page_001.webp"},
 	})
@@ -341,10 +341,10 @@ func TestHandleReorderPagesRerunIdempotent(t *testing.T) {
 	require.NoError(t, os.MkdirAll(tempDir, 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "new_0.webp"), []byte("NEW"), 0o640))
 
-	task := writeReorderTask(t, &reorderPagesDetail{
+	task := writeReorderTask(t, &storage.ReorderPagesDetail{
 		ExamID:     14,
 		TaskDir:    "assets/tmp/tok3",
-		TempFiles:  []reorderTempFile{{Path: "assets/tmp/tok3/new_0.webp", SHA256: reorderSHA("NEW")}},
+		TempFiles:  []storage.ReorderTempFile{{Path: "assets/tmp/tok3/new_0.webp", SHA256: reorderSHA("NEW")}},
 		FinalOrder: []string{"new_0", "101"},
 		PageFiles:  map[int64]string{101: "assets/exams/14/page_001.webp"},
 	})
@@ -369,8 +369,8 @@ func TestHandleReorderPagesRerunIdempotent(t *testing.T) {
 // An untrusted payload is always nonRetryable, and out-of-bounds paths must not
 // touch the filesystem.
 func TestHandleReorderPagesInvalidPayloadNonRetryable(t *testing.T) {
-	base := func() *reorderPagesDetail {
-		return &reorderPagesDetail{
+	base := func() *storage.ReorderPagesDetail {
+		return &storage.ReorderPagesDetail{
 			ExamID:     14,
 			TaskDir:    "assets/tmp/tok",
 			FinalOrder: []string{"101"},
@@ -379,33 +379,33 @@ func TestHandleReorderPagesInvalidPayloadNonRetryable(t *testing.T) {
 	}
 	cases := []struct {
 		name   string
-		mutate func(d *reorderPagesDetail)
+		mutate func(d *storage.ReorderPagesDetail)
 	}{
-		{"page_files 路径穿越", func(d *reorderPagesDetail) {
+		{"page_files 路径穿越", func(d *storage.ReorderPagesDetail) {
 			d.PageFiles = map[int64]string{101: "assets/exams/14/../../secret.webp"}
 		}},
-		{"page_files 路径为绝对路径", func(d *reorderPagesDetail) {
+		{"page_files 路径为绝对路径", func(d *storage.ReorderPagesDetail) {
 			d.PageFiles = map[int64]string{101: "/etc/passwd"}
 		}},
-		{"page_files 路径属于别的试卷", func(d *reorderPagesDetail) {
+		{"page_files 路径属于别的试卷", func(d *storage.ReorderPagesDetail) {
 			d.PageFiles = map[int64]string{101: "assets/exams/15/page_001.webp"}
 		}},
-		{"task_dir 越界", func(d *reorderPagesDetail) {
+		{"task_dir 越界", func(d *storage.ReorderPagesDetail) {
 			d.TaskDir = "assets/exams/14"
 		}},
-		{"task_dir 为空", func(d *reorderPagesDetail) {
+		{"task_dir 为空", func(d *storage.ReorderPagesDetail) {
 			d.TaskDir = ""
 		}},
-		{"final_order 引用 page_files 外的页", func(d *reorderPagesDetail) {
+		{"final_order 引用 page_files 外的页", func(d *storage.ReorderPagesDetail) {
 			d.FinalOrder = []string{"999"}
 		}},
-		{"存活页漏排", func(d *reorderPagesDetail) {
+		{"存活页漏排", func(d *storage.ReorderPagesDetail) {
 			d.FinalOrder = nil
 		}},
-		{"new 占位越界", func(d *reorderPagesDetail) {
+		{"new 占位越界", func(d *storage.ReorderPagesDetail) {
 			d.FinalOrder = []string{"101", "new_0"} // TempFiles is empty
 		}},
-		{"exam_id 非法", func(d *reorderPagesDetail) {
+		{"exam_id 非法", func(d *storage.ReorderPagesDetail) {
 			d.ExamID = 0
 		}},
 	}
@@ -439,7 +439,7 @@ func TestHandleReorderPagesMissingFileRetryable(t *testing.T) {
 		store.existing = []*domain.Page{{ID: 101, PageIndex: 1, SHA256: reorderSHA("A")}, {ID: 102, PageIndex: 2, SHA256: reorderSHA("B")}}
 		seedReorderFS(t, dir, 14, "A") // only page_001 is created, page_files claims there is also 002
 		makeTaskDir(t, dir, "assets/tmp/tok4")
-		task := writeReorderTask(t, &reorderPagesDetail{
+		task := writeReorderTask(t, &storage.ReorderPagesDetail{
 			ExamID:     14,
 			TaskDir:    "assets/tmp/tok4",
 			FinalOrder: []string{"101", "102"},
@@ -459,7 +459,7 @@ func TestHandleReorderPagesMissingFileRetryable(t *testing.T) {
 		store.existing = []*domain.Page{{ID: 101, PageIndex: 1, SHA256: reorderSHA("A")}}
 		paths := seedReorderFS(t, dir, 14, "A")
 		makeTaskDir(t, dir, "assets/tmp/tok5")
-		task := writeReorderTask(t, &reorderPagesDetail{
+		task := writeReorderTask(t, &storage.ReorderPagesDetail{
 			ExamID:        14,
 			TaskDir:       "assets/tmp/tok5",
 			FinalOrder:    []string{"101"},

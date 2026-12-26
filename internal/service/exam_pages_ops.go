@@ -130,7 +130,7 @@ func (s *ExamService) PagesOps(ctx context.Context, req PagesOpsReq) (int64, err
 // The directory is created even with no new pages: page swaps must first vacate the
 // final-name space, and stage_{id} lands here (Worker phases 2/4). If any file fails,
 // the created directory is cleaned up immediately so no orphans remain.
-func (s *ExamService) stageOpsWorkspace(ctx context.Context, files []PageFile) (string, string, []reorderTempFile, error) {
+func (s *ExamService) stageOpsWorkspace(ctx context.Context, files []PageFile) (string, string, []storage.ReorderTempFile, error) {
 	token, err := storage.NewTempToken()
 	if err != nil {
 		return "", "", nil, err
@@ -140,12 +140,12 @@ func (s *ExamService) stageOpsWorkspace(ctx context.Context, files []PageFile) (
 	if err := os.MkdirAll(tempAbs, 0o750); err != nil {
 		return "", "", nil, fmt.Errorf("mkdir task dir: %w", err)
 	}
-	fail := func(err error) (string, string, []reorderTempFile, error) {
+	fail := func(err error) (string, string, []storage.ReorderTempFile, error) {
 		_ = os.RemoveAll(tempAbs)
 		return "", "", nil, err
 	}
 
-	tempFiles := make([]reorderTempFile, 0, len(files))
+	tempFiles := make([]storage.ReorderTempFile, 0, len(files))
 	for i, f := range files {
 		if err := ctx.Err(); err != nil {
 			return fail(err)
@@ -161,7 +161,7 @@ func (s *ExamService) stageOpsWorkspace(ctx context.Context, files []PageFile) (
 		if err := os.WriteFile(filepath.Join(tempAbs, fmt.Sprintf("new_%d.webp", i)), blob, 0o640); err != nil {
 			return fail(fmt.Errorf("write temp page %d: %w", i+1, err))
 		}
-		tempFiles = append(tempFiles, reorderTempFile{Path: rel, SHA256: sha256Hex(blob)})
+		tempFiles = append(tempFiles, storage.ReorderTempFile{Path: rel, SHA256: sha256Hex(blob)})
 	}
 	return taskRel, tempAbs, tempFiles, nil
 }
@@ -290,34 +290,6 @@ func planPagesOps(req PagesOpsReq, pages []*domain.Page) (*pagesOpsPlan, error) 
 	return &pagesOpsPlan{deletes: deletes, reorders: reorders}, nil
 }
 
-// reorderTempFile is a staged new-page file in the detail: a path relative to dataDir
-// plus the persisted hash.
-type reorderTempFile struct {
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
-}
-
-// reorderPagesDetail is the detail payload of tasks(kind=5) (the written side). The
-// reader is internal/worker, which does not import this package, so each side keeps its
-// own copy of the struct: fields and JSON keys must stay in sync (update
-// worker/reorder_pages_handler.go and the tasks example in DATABASE_DESIGN).
-type reorderPagesDetail struct {
-	ExamID int64 `json:"exam_id"`
-	// TaskDir is the task's staging directory (relative to dataDir, always non-empty):
-	// new pages new_N.webp and the stage_{id} swap targets for existing pages live here.
-	TaskDir string `json:"task_dir"`
-	// TempFiles' order is the N of new_N.
-	TempFiles []reorderTempFile `json:"temp_files"`
-	// FinalOrder is the final page order: "11" (existing page id) or "new_0".
-	FinalOrder []string `json:"final_order"`
-	// PageFiles records the pre-rename page file relative paths (including
-	// deleted pages). The Worker uses this map to locate source files.
-	PageFiles map[int64]string `json:"page_files"`
-	// DeletePageIDs are the ids of pages to delete (intersection with PageFiles;
-	// their files are removed).
-	DeletePageIDs []int64 `json:"delete_page_ids"`
-}
-
 func pageRelativePath(p *domain.Page) (string, error) {
 	rel, ok := storage.CanonicalPageRel(p.ExamID, p.PageIndex, p.FilePath)
 	if !ok {
@@ -332,8 +304,8 @@ func pageRelativePath(p *domain.Page) (string, error) {
 func buildReorderPagesDetail(
 	examID int64, pages []*domain.Page,
 	deletes []int64, finalOrder []string,
-	taskRel string, tempFiles []reorderTempFile,
-) (*reorderPagesDetail, error) {
+	taskRel string, tempFiles []storage.ReorderTempFile,
+) (*storage.ReorderPagesDetail, error) {
 	examPrefix := fmt.Sprintf("assets/exams/%d/", examID)
 	pageFiles := make(map[int64]string, len(pages))
 	for _, p := range pages {
@@ -347,9 +319,9 @@ func buildReorderPagesDetail(
 		pageFiles[p.ID] = rel
 	}
 	if tempFiles == nil {
-		tempFiles = []reorderTempFile{}
+		tempFiles = []storage.ReorderTempFile{}
 	}
-	return &reorderPagesDetail{
+	return &storage.ReorderPagesDetail{
 		ExamID:        examID,
 		TaskDir:       taskRel,
 		TempFiles:     tempFiles,

@@ -21,9 +21,7 @@ import (
 // Responsibility boundary: the request transaction has already made the DB changes (existing page
 // index/file_path in place, deleted rows removed, the task row enqueued in the same transaction);
 // this handler moves disk files, verifies them against existing rows and new-page hashes, then
-// inserts new page rows. Service and worker do not import each other, so the payload
-// struct lives separately on each side with fields that must stay in sync (see
-// service.reorderPagesDetail).
+// inserts new page rows.
 //
 // Idempotency model (the key to rerun safety: once done, the "old path" may hold *someone else's*
 // file and must no longer be moved as ours):
@@ -305,24 +303,6 @@ func verifyReorderedFile(path, want string) error {
 // never moves old paths again (later phases may have taken the old path for another page's file).
 const phase2Marker = "phase2.done"
 
-// reorderPagesDetail is the kind=5 detail payload (the reader side). Its writer is
-// service.reorderPagesDetail—the packages do not import each other, so changes must be synced on
-// both sides.
-type reorderPagesDetail struct {
-	ExamID        int64             `json:"exam_id"`
-	TaskDir       string            `json:"task_dir"`
-	TempFiles     []reorderTempFile `json:"temp_files"`
-	FinalOrder    []string          `json:"final_order"`
-	PageFiles     map[int64]string  `json:"page_files"`
-	DeletePageIDs []int64           `json:"delete_page_ids"`
-}
-
-type reorderTempFile struct {
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
-}
-
-// Move plan for one surviving existing page (phases 2/4).
 type reorderPlanItem struct {
 	id       int64
 	newIndex int
@@ -343,7 +323,7 @@ type reorderNewFile struct {
 
 // Validated execution plan.
 type reorderPlan struct {
-	detail    *reorderPagesDetail
+	detail    *storage.ReorderPagesDetail
 	survivors []reorderPlanItem
 	newFiles  []reorderNewFile
 }
@@ -357,7 +337,7 @@ func parseReorderPagesDetail(deps Deps, raw string) (*reorderPlan, error) {
 	bad := func(format string, args ...any) (*reorderPlan, error) {
 		return nil, nonRetryable(fmt.Errorf("invalid reorder detail: %s", fmt.Sprintf(format, args...)))
 	}
-	var d reorderPagesDetail
+	var d storage.ReorderPagesDetail
 	if err := json.Unmarshal([]byte(raw), &d); err != nil {
 		return nil, nonRetryable(fmt.Errorf("parse reorder detail: %w", err))
 	}

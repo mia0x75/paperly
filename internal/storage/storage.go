@@ -101,3 +101,18 @@ func SniffExtension(r io.Reader) (string, io.Reader, error) {
 	ext := magicExt(head[:n])
 	return ext, io.MultiReader(strings.NewReader(string(head[:n])), r), nil
 }
+
+// ReorderPagesDetail is the persisted page move plan shared by uploads, backups and the worker.
+type ReorderPagesDetail struct {
+	ExamID        int64             `json:"exam_id"`
+	TaskDir       string            `json:"task_dir"`
+	TempFiles     []ReorderTempFile `json:"temp_files"`
+	FinalOrder    []string          `json:"final_order"`
+	PageFiles     map[int64]string  `json:"page_files"`
+	DeletePageIDs []int64           `json:"delete_page_ids"`
+}
+
+type ReorderTempFile struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
