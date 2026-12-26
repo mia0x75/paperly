@@ -136,6 +136,32 @@ function lastBody(r: MountResult, method: string): Record<string, unknown> {
 const suite: TestSuite = {
   name: "ExamViewerPage（查看 / 编辑 / 删除）",
   cases: [
+    ["总结追加与删除互斥，完成后可继续删除", async () => {
+      const a = sign("a", 1, 1, "甲") + "<p>旧总结</p>";
+      const b = sign("b", 1, 1, "乙") + "<p>新总结</p>";
+      const r = await mountViewer({
+        exam: { ...EXAM, summary: a },
+        extra: {
+          "POST /api/exams/5/summary": { summary: a + b },
+          "DELETE /api/exams/5/summary/a": { summary: b },
+        },
+      });
+      const { editor } = r.doc.querySelector(".ProseMirror") as unknown as { editor: import("@tiptap/vue-3").Editor };
+      editor.commands.setContent("<p>新总结</p>");
+      await nextTick();
+      const remove = () => r.doc.querySelectorAll<import("happy-dom").HTMLButtonElement>('button[aria-label="删除该条总结"]');
+      clickButton(r.doc, "追加总结");
+      remove()[0]!.click();
+      await flush();
+      assertEqual(r.calls.filter(c => c.method === "DELETE").length, 0, "追加中不能删除");
+      assertEqual(remove().length, 2, "追加成功");
+      remove()[0]!.click();
+      remove()[1]!.click();
+      await flush();
+      assertEqual(r.calls.filter(c => c.method === "DELETE").length, 1, "一次只删除一条");
+      assertNotIncludes(r.text, "旧总结", "旧总结已删除");
+      assertIncludes(r.text, "新总结", "保留新总结");
+    }],
     ["追加总结期间编辑区只读，结束后可继续输入", async () => {
       const submitting = ref(false);
       const r = await mountPage(() => h(SummaryEditor, { submitting: submitting.value }));

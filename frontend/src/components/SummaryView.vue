@@ -12,7 +12,7 @@
           v-if="canDelete(seg)"
           type="button"
           class="text-muted-foreground hover:text-destructive transition-all duration-150 ease-out disabled:opacity-40"
-          :disabled="deletingSig === seg.sig"
+          :disabled="disabled"
           aria-label="删除该条总结"
           @click="emit('delete', seg.sig)"
         >
@@ -40,7 +40,7 @@ const props = defineProps<{
   summary: string;
   isKid: boolean;
   selfKidId: number | null;
-  deletingSig?: string;
+  disabled?: boolean;
 }>();
 
 const emit = defineEmits<{ delete: [sig: string] }>();

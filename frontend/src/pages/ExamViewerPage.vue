@@ -171,14 +171,14 @@
             :summary="exam?.summary ?? ''"
             :is-kid="isKid"
             :self-kid-id="isKid ? (exam?.kid_id ?? null) : null"
-            :deleting-sig="summaryDeletingSig"
+            :disabled="summaryBusy"
             @delete="deleteSummary"
           />
         </div>
         <div class="mt-4 border-t border-border/50 pt-4">
           <SummaryEditor
             ref="summaryEditor"
-            :submitting="summarySubmitting"
+            :submitting="summaryBusy"
             @submit="appendSummary"
           />
         </div>
@@ -358,9 +358,8 @@ const showEdit = ref(false);
 const pageIndex = ref(0);
 const zoomOpen = ref(false);
 
-/** Summary append/delete in-flight state. */
-const summarySubmitting = ref(false);
-const summaryDeletingSig = ref("");
+/** Both mutations replace the full summary, so only one may run at a time. */
+const summaryBusy = ref(false);
 /** Summary editor handle (cleared after append). */
 const summaryEditor = ref<{ clear: () => void } | null>(null);
 
@@ -628,7 +627,8 @@ async function save(): Promise<void> {
  * (no GET); clear the editor only on success (failed append keeps the draft).
  */
 async function appendSummary(html: string): Promise<void> {
-  summarySubmitting.value = true;
+  if (summaryBusy.value) return;
+  summaryBusy.value = true;
   error.value = "";
   try {
     const res = await examApi.appendSummary(id, html);
@@ -637,13 +637,14 @@ async function appendSummary(html: string): Promise<void> {
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
-    summarySubmitting.value = false;
+    summaryBusy.value = false;
   }
 }
 
 /** Delete one signed summary segment (parent any; kid own only). */
 async function deleteSummary(sig: string): Promise<void> {
-  summaryDeletingSig.value = sig;
+  if (summaryBusy.value) return;
+  summaryBusy.value = true;
   error.value = "";
   try {
     const res = await examApi.deleteSummary(id, sig);
@@ -651,7 +652,7 @@ async function deleteSummary(sig: string): Promise<void> {
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   } finally {
-    summaryDeletingSig.value = "";
+    summaryBusy.value = false;
   }
 }
 
