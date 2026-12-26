@@ -43,7 +43,7 @@ func TestGradeYearUpgrade(t *testing.T) {
 		{"missing", 0, year},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "paperly.db")
+			path := filepath.Join(t.TempDir(), "O'Neil's paperly.db")
 			old, err := sqlx.Open("sqlite", path)
 			require.NoError(t, err)
 			script, err := migrations.FS.ReadFile("0001_init.sql")

@@ -29,10 +29,6 @@ func (r *OpsRepoSQLite) WithTx(tx any) domain.OpsRepository {
 
 // Uses the write pool: VACUUM needs a write lock and must be serialized with other writes
 // (AGENTS.md write-queue model).
-//
-// VACUUM INTO accepts a literal file name, not a bound parameter (SQLite limitation), so the
-// path must be spliced into SQL. We reject only the SQL string terminator (') and NUL, not all
-// special characters: paths like `C:\Program Files\paperly` are valid and must stay backupable.
 func (r *OpsRepoSQLite) VacuumInto(ctx context.Context, destPath string) error {
 	if err := validateBackupPath(destPath); err != nil {
 		return err
@@ -41,8 +37,7 @@ func (r *OpsRepoSQLite) VacuumInto(ctx context.Context, destPath string) error {
 	if err := os.Remove(destPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove stale backup target: %w", err)
 	}
-	//nolint:gosec // Path validated: contains no single quote (the only char that can close an SQL string literal) and no NUL.
-	if _, err := r.writeExt().ExecContext(ctx, `VACUUM INTO '`+destPath+`'`); err != nil {
+	if _, err := r.writeExt().ExecContext(ctx, `VACUUM INTO ?`, destPath); err != nil {
 		return fmt.Errorf("vacuum into %s: %w", destPath, err)
 	}
 	return nil
@@ -192,26 +187,14 @@ func (r *OpsRepoSQLite) ListSchemaMigrations(ctx context.Context) ([]*domain.Sch
 	return out, nil
 }
 
-// VACUUM INTO's target path cannot be a bound parameter (SQLite limitation), so it must be
-// spliced into SQL text. The only criterion that matters is whether the path can close the
-// SQL string literal early — the single quote. Semicolons, parentheses, backslashes, and
-// newlines are harmless inside a literal.
-//
-// Deliberately not a strict "[A-Za-z0-9_./-]" allowlist: that would block backup for installs
-// under paths like `C:\Program Files\Paperly\data`, which are common on Windows. NUL is a
-// separate case: it cannot appear in a SQLite path, so its presence signals an upstream bug.
 func validateBackupPath(path string) error {
 	if path == "" {
 		return errors.New("backup path is empty")
 	}
-	if strings.ContainsRune(path, '\'') {
-		return fmt.Errorf("backup path contains single quote, which would break SQL literal: %q", path)
-	}
 	if strings.ContainsRune(path, 0) {
 		return fmt.Errorf("backup path contains NUL byte: %q", path)
 	}
-	// Newline/carriage-return must not enter the SQL text: even if they do not affect the
-	// statement structure, they would deform the logs and manifest.
+	// Keep paths on a single line in logs and manifests.
 	if strings.ContainsAny(path, "\n\r") {
 		return fmt.Errorf("backup path contains newline: %q", path)
 	}

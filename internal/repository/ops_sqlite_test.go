@@ -88,26 +88,20 @@ func TestOpsRepoVacuumIntoAndIntegrity(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestOpsRepoVacuumIntoRejectsInjection(t *testing.T) {
+func TestOpsRepoVacuumIntoValidatesPath(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)
 	ops := NewOpsRepoSQLite(db)
 
-	// VACUUM INTO takes no bound parameter for the destination path, so the
-	// path is spliced into SQL and validation is the only defense. The rule is
-	// simply "can a single quote close the literal early".
 	for _, bad := range []string{
-		"a.db'; DROP TABLE kids; --",
-		"a.db'",
 		"a\nb.db",
+		"a\rb.db",
 		"a\x00b.db",
 		"",
 	} {
 		require.Error(t, ops.VacuumInto(ctx, bad), "路径 %q 必须被拒绝", bad)
 	}
 
-	// Backticks and spaces are harmless inside a literal and must pass,
-	// otherwise installs under paths with spaces could not back up.
 	dir := t.TempDir()
 	for _, name := range []string{"a b.db", "a`b.db", "中文.db"} {
 		require.NoError(t, ops.VacuumInto(ctx, filepath.Join(dir, name)),
@@ -220,16 +214,14 @@ func TestValidateBackupPath(t *testing.T) {
 		"/tmp/a dir with spaces/paperly.db",
 		"/data/backup/my backup (2).db",
 		"/data/备份/试卷.db",
+		"/home/O'Neil/paperly.db",
 	}
 	for _, p := range ok {
 		require.NoError(t, validateBackupPath(p), "不该拒绝：%s", p)
 	}
 
-	// Must reject: can close an SQL string literal early / break downstream
 	bad := []string{
 		"",
-		"/tmp/x.db'; DROP TABLE kids; --",
-		"/tmp/x.db'",
 		"/tmp/a\nb.db",
 		"/tmp/a\rb.db",
 		"/tmp/a\x00b.db",
@@ -239,18 +231,23 @@ func TestValidateBackupPath(t *testing.T) {
 	}
 }
 
-func TestVacuumIntoRejectsQuoteInjection(t *testing.T) {
+func TestVacuumIntoBindsQuotedPath(t *testing.T) {
+	ctx := t.Context()
 	dir := t.TempDir()
 	db := openTestDB(t)
 	repo := NewOpsRepoSQLite(db)
 
-	err := repo.VacuumInto(context.Background(), filepath.Join(dir, "b.db'; DROP TABLE kids; --"))
-	require.Error(t, err, "含单引号的路径必须在碰数据库前就被拒")
-	require.Contains(t, err.Error(), "single quote")
+	dest := filepath.Join(dir, "b.db'; DROP TABLE kids; --")
+	require.NoError(t, repo.VacuumInto(ctx, dest))
+	require.FileExists(t, dest)
+	result, err := repo.VerifyFileIntegrity(ctx, dest)
+	require.NoError(t, err)
+	require.Equal(t, "ok", result)
+	require.NoError(t, repo.CheckBackupPages(ctx, dest, nil))
 
 	// Injection did not take effect; the table is still there
 	var n int
-	require.NoError(t, db.Read().QueryRowContext(context.Background(),
+	require.NoError(t, db.Read().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM kids`).Scan(&n))
 	require.Equal(t, 0, n)
 }
