@@ -164,9 +164,21 @@ func TestCreateChecksSnapshotPagesBeforePublishing(t *testing.T) {
 	svc.AssetLock.Unlock()
 	_, err = db.Write().Exec(`UPDATE tasks SET status=? WHERE kind=?`, domain.TaskStatusDone, domain.TaskKindReorderPages)
 	require.NoError(t, err)
-	_, n, err := svc.Create(t.Context())
+	m, n, err := svc.Create(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
+	t.Run("export checks snapshot page digest", func(t *testing.T) {
+		require.NoError(t, os.Remove(page))
+		r, err := svc.StreamExport(t.Context(), m.DBFile)
+		require.NoError(t, err)
+		tarNames(t, r)
+		require.NoError(t, os.WriteFile(filepath.Join(stale, "page.webp"), []byte("oops"), 0o600))
+		r, err = svc.StreamExport(t.Context(), m.DBFile)
+		if r != nil {
+			require.NoError(t, r.Close())
+		}
+		require.ErrorContains(t, err, "SHA-256")
+	})
 }
 
 func TestBackupLegacyPagePath(t *testing.T) {

@@ -69,7 +69,7 @@ func (s *Service) resolveBackupDir(ctx context.Context, fileName string) (string
 		}
 		for _, m := range snapshots {
 			if m.DBFile == fileName {
-				return dir, verifyExportAssets(ctx, dir, m)
+				return dir, s.verifyExportAssets(ctx, dir, m)
 			}
 		}
 	}
@@ -77,7 +77,7 @@ func (s *Service) resolveBackupDir(ctx context.Context, fileName string) (string
 }
 
 // Only walk the selected snapshot, before the caller sends download headers.
-func verifyExportAssets(ctx context.Context, dir string, m Manifest) error {
+func (s *Service) verifyExportAssets(ctx context.Context, dir string, m Manifest) error {
 	root := filepath.Join(dir, copiedDirName("assets", m.Timestamp))
 	var total int64
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -102,7 +102,7 @@ func verifyExportAssets(ctx context.Context, dir string, m Manifest) error {
 	if total != m.AssetsBytes {
 		return fmt.Errorf("%w: %s asset size mismatch", ErrBackupNotFound, m.DBFile)
 	}
-	return nil
+	return s.verifyCopiedPages(ctx, filepath.Join(dir, m.DBFile), root)
 }
 
 func writeExport(ctx context.Context, w io.Writer, dir, name string) error {

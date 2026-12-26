@@ -173,10 +173,7 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 		return abort(fmt.Errorf("backup assets: %w", err))
 	}
 
-	err = s.opsRepo.CheckBackupPages(ctx, dbPath, func(p domain.Page) error {
-		return verifyCopiedPage(assetRoot, p)
-	})
-	if err != nil {
+	if err := s.verifyCopiedPages(ctx, dbPath, assetRoot); err != nil {
 		return abort(fmt.Errorf("verify backup pages: %w", err))
 	}
 
@@ -218,6 +215,12 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 	_ = s.metrics.Inc(ctx, domain.MetricBackupSuccess)
 	_ = s.metrics.SetMax(ctx, domain.MetricBackupLastAt, 1)
 	return m, pruned, nil
+}
+
+func (s *Service) verifyCopiedPages(ctx context.Context, dbPath, assetRoot string) error {
+	return s.opsRepo.CheckBackupPages(ctx, dbPath, func(p domain.Page) error {
+		return verifyCopiedPage(assetRoot, p)
+	})
 }
 
 // discardBackup clears all artifacts of one incomplete backup. It only deletes
