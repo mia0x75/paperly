@@ -25,6 +25,8 @@ type ExamService struct {
 	// Wired separately so callers that never upload keep their constructor
 	// signature (same pattern as KidService's constructor-injected triple).
 	txm domain.TxManager
+	// SQLite can reuse a rolled-back ID before its directory has been removed.
+	uploadWriter chan struct{}
 	// image supplies the WebP compression tier used during upload (adjustable on the settings page).
 	image *ImageSettings
 }
@@ -36,7 +38,7 @@ func NewExamService(repo domain.ExamRepository, pageRepo domain.PageRepository, 
 	if image == nil {
 		image = NewImageSettings(0, "")
 	}
-	return &ExamService{repo: repo, pageRepo: pageRepo, dataDir: dataDir, image: image}
+	return &ExamService{repo: repo, pageRepo: pageRepo, dataDir: dataDir, image: image, uploadWriter: make(chan struct{}, 1)}
 }
 
 // WithTxManager wires the transaction manager needed by the atomic upload path
@@ -149,6 +151,12 @@ func (s *ExamService) Upload(ctx context.Context, req UploadExamReq) (*domain.Ex
 		SummarySource: req.SummarySource,
 		Status:        domain.ExamStatusActive,
 	}
+	select {
+	case s.uploadWriter <- struct{}{}:
+		defer func() { <-s.uploadWriter }()
+	case <-ctx.Done():
+		return nil, 0, ctx.Err()
+	}
 	var id int64
 	var dir string // created inside the tx; swept on any failure (see below)
 	err = s.txm.WithinTx(ctx, func(tx domain.Tx) error {
@@ -159,14 +167,14 @@ func (s *ExamService) Upload(ctx context.Context, req UploadExamReq) (*domain.Ex
 			return fmt.Errorf("insert exam: %w", err)
 		}
 		id = newID
-		dir = storage.PageDir(s.dataDir, id)
-		if err := os.MkdirAll(dir, 0o750); err != nil {
+		path := storage.PageDir(s.dataDir, id)
+		if err := os.MkdirAll(path, 0o750); err != nil {
 			return fmt.Errorf("mkdir exam dir: %w", err)
 		}
+		dir = path
 		for i, st := range staged {
 			pagePath := storage.PagePath(s.dataDir, id, i+1, st.ext)
 			if err := os.WriteFile(pagePath, st.blob, 0o640); err != nil {
-				_ = os.RemoveAll(dir)
 				return fmt.Errorf("write page %d: %w", i+1, err)
 			}
 		}
@@ -179,17 +187,16 @@ func (s *ExamService) Upload(ctx context.Context, req UploadExamReq) (*domain.Ex
 				SHA256:    st.sha256,
 			}
 			if _, err := pageRepo.Insert(ctx, page); err != nil {
-				_ = os.RemoveAll(dir)
 				return fmt.Errorf("insert page %d: %w", i+1, err)
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		// fn failures already removed the dir; a commit failure (rows rolled back but the
-		// files written) happens outside fn, so sweep it here — no partial state survives.
 		if dir != "" {
-			_ = os.RemoveAll(dir)
+			if cleanupErr := os.RemoveAll(dir); cleanupErr != nil {
+				err = errors.Join(err, fmt.Errorf("clean up failed upload: %w", cleanupErr))
+			}
 		}
 		return nil, 0, err
 	}

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/require"
 
@@ -532,6 +533,49 @@ func TestExamUploadAcceptsValidSummarySource(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, p.SummarySource)
 	require.Equal(t, domain.SummarySourceManual, domain.SummarySource(*p.SummarySource))
+}
+
+// Pause between a failed commit releasing SQLite's writer and Upload cleaning up.
+type pausedRollback struct {
+	repo               *mockPaperRepo
+	rolledBack, resume chan struct{}
+}
+
+func (m *pausedRollback) WithinTx(_ context.Context, fn func(domain.Tx) error) error {
+	if err := fn(nil); err != nil {
+		return err
+	}
+	select {
+	case <-m.rolledBack:
+		return nil
+	default:
+	}
+	m.repo.nextID = 0
+	delete(m.repo.byID, 1)
+	close(m.rolledBack)
+	<-m.resume
+	return errors.New("commit failed")
+}
+
+func TestUploadRollbackCannotDeleteReusedID(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		tx := &pausedRollback{newMockPaperRepo(), make(chan struct{}), make(chan struct{})}
+		svc := newTestExamService(tx.repo, dir).WithTxManager(tx)
+		upload := func(result chan error) {
+			_, _, err := svc.Upload(t.Context(), UploadExamReq{Pages: []PageFile{{Reader: bytes.NewReader(samplePNG())}}})
+			result <- err
+		}
+		first, second := make(chan error, 1), make(chan error, 1)
+		go upload(first)
+		<-tx.rolledBack
+		go upload(second)
+		synctest.Wait()
+		close(tx.resume)
+		require.ErrorContains(t, <-first, "commit failed")
+		require.NoError(t, <-second)
+		require.FileExists(t, storage.PagePath(dir, 1, 1, "webp"))
+	})
 }
 
 // When the row writes succeed but the commit fails (rows roll back, files already on disk),
