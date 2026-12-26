@@ -9,6 +9,8 @@ import (
 	"paperly/internal/domain"
 )
 
+func (*fakeTaskRepo) RecoverReorder(context.Context, int64) (int64, error) { return 0, nil }
+
 type lostRetry struct{ *fakeTaskRepo }
 
 func (lostRetry) Retry(context.Context, int64) (int64, error) { return 0, nil }

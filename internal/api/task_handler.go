@@ -32,6 +32,7 @@ func (h *TaskHandler) RegisterRoutes(g *echo.Group) {
 	g.GET("/tasks", h.List)
 	g.GET("/tasks/:id", h.Get)
 	g.POST("/tasks/:id/retry", h.Retry)
+	g.POST("/tasks/:id/recover", h.RecoverReorder)
 	g.POST("/tasks/clear-finished", h.ClearFinished)
 }
 
@@ -79,6 +80,18 @@ func (h *TaskHandler) Retry(c *echo.Context) error {
 		return fail(c, CodeValidation, "invalid task id", err.Error())
 	}
 	t, err := h.svc.Retry(c.Request().Context(), id)
+	if err != nil {
+		return failTask(c, err)
+	}
+	return ok(c, dto.NewTaskDetail(t))
+}
+
+func (h *TaskHandler) RecoverReorder(c *echo.Context) error {
+	id, err := parseIDParam(c)
+	if err != nil {
+		return fail(c, CodeValidation, "invalid task id", err.Error())
+	}
+	t, err := h.svc.RecoverReorder(c.Request().Context(), id)
 	if err != nil {
 		return failTask(c, err)
 	}

@@ -19,8 +19,7 @@ const (
 // redeclared here — two enums would drift, leaving the dashboard and the ops page disagreeing on
 // status values.
 
-// TaskMaxRetryCount caps retries per task. Beyond it a task stays failed: an infinitely retried task,
-// re-triggered by repeated "retry" clicks, would occupy the worker queue forever and block others.
+// TaskMaxRetryCount caps normal retries. An explicit reorder recovery consumes one extra attempt.
 const TaskMaxRetryCount = 3
 
 // TaskListLimit is the default task-list page size.
@@ -67,6 +66,7 @@ type TaskRepository interface {
 	// Retry resets a failed task to pending: retry_count+1, clears last_error and finished_at. A
 	// count of 0 means missing, not failed, or out of retries.
 	Retry(ctx context.Context, id int64) (int64, error)
+	RecoverReorder(ctx context.Context, id int64) (int64, error)
 	// ClearFinished clears done/skipped tasks, returning the deletion count.
 	ClearFinished(ctx context.Context) (int64, error)
 	// Insert enqueues a task (status=pending), returning the auto-increment id.

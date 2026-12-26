@@ -117,6 +117,14 @@ func (r *TaskRepoSQLite) GetByID(ctx context.Context, id int64) (*domain.Task, e
 // Without it, check-then-write could knock a task claimed between calls back to pending,
 // causing double execution. Uses the write pool.
 func (r *TaskRepoSQLite) Retry(ctx context.Context, id int64) (int64, error) {
+	return r.requeue(ctx, id, false)
+}
+
+func (r *TaskRepoSQLite) RecoverReorder(ctx context.Context, id int64) (int64, error) {
+	return r.requeue(ctx, id, true)
+}
+
+func (r *TaskRepoSQLite) requeue(ctx context.Context, id int64, recovery bool) (int64, error) {
 	res, err := r.writeExt().ExecContext(ctx, `
 UPDATE tasks
 SET status      = ?,
@@ -124,8 +132,11 @@ SET status      = ?,
     last_error  = NULL,
     started_at  = NULL,
     finished_at = NULL
-WHERE id = ? AND status = ? AND retry_count < ?`,
-		domain.TaskStatusPending, id, domain.TaskStatusFailed, domain.TaskMaxRetryCount)
+WHERE id = ? AND status = ? AND (
+    (NOT ? AND retry_count < ?) OR
+    (? AND kind = ? AND retry_count = ?)
+)`, domain.TaskStatusPending, id, domain.TaskStatusFailed,
+		recovery, domain.TaskMaxRetryCount, recovery, domain.TaskKindReorderPages, domain.TaskMaxRetryCount)
 	if err != nil {
 		return 0, fmt.Errorf("retry task %d: %w", id, err)
 	}
@@ -278,7 +289,7 @@ WHERE id = ? AND status = ?`,
 	return affectedOrNotFound(res, "task")
 }
 
-// Retry semantics (retryable=true): retry_count+1; if still below TaskMaxRetryCount, return
+// Retry semantics (retryable=true): increment up to the limit; if still below TaskMaxRetryCount, return
 // to pending and clear started_at/finished_at so next Claim restarts timing. If at limit,
 // set to failed. retryable=false: set failed directly. Only the running state may be marked
 // failed. Uses the write pool.
@@ -287,13 +298,13 @@ func (r *TaskRepoSQLite) Fail(ctx context.Context, id int64, lastError string, r
 		res, err := r.writeExt().ExecContext(ctx, `
 UPDATE tasks
 SET status      = CASE WHEN retry_count + 1 < ? THEN ? ELSE ? END,
-    retry_count = retry_count + 1,
+    retry_count = CASE WHEN retry_count < ? THEN retry_count + 1 ELSE retry_count END,
     last_error  = ?,
     started_at  = NULL,
     finished_at = CASE WHEN retry_count + 1 < ? THEN NULL ELSE datetime('now') END
 WHERE id = ? AND status = ?`,
 			domain.TaskMaxRetryCount, domain.TaskStatusPending, domain.TaskStatusFailed,
-			lastError,
+			domain.TaskMaxRetryCount, lastError,
 			domain.TaskMaxRetryCount, id, domain.TaskStatusRunning)
 		if err != nil {
 			return fmt.Errorf("fail task %d: %w", id, err)

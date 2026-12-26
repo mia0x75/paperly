@@ -54,6 +54,7 @@
 | 28 | GET    | `/api/admin/seed`                        | seed 列表 |
 | 29 | POST   | `/api/admin/backup`                      | 立即备份 |
 | 30 | POST   | `/api/admin/seed/ensure`                 | 确保 seed |
+| 31 | POST   | `/api/tasks/:id/recover`                 | 普通重试耗尽后，家长可将失败的页重排任务重新入队一次，返回任务详情 |
 
 ---
 

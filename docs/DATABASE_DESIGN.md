@@ -1046,8 +1046,7 @@ UPDATE pages SET page_index = ? WHERE id = ?;
 - **Worker**（`handleReorderPages`，幂等分阶段）：删被删页文件 → 存量页搬进
   `task_dir` 暂存（阶段 2 完成写 `phase2.done` marker）→ 新页与暂存文件落到
   `page_%03d.{ext}` 终名 → `InsertIfAbsent` 补插新页行 → 清暂存目录。
-  **行在文件就位后才出现**，详情页图不会 404；marker 判重跑（目录不存在 =
-  上轮已完成），阶段 6 清理失败按不可重试处理。
+  暂存目录缺失时仍须核对目标文件摘要和旧文件清理结果。失败任务保留原载荷，阻止后续重排；普通重试耗尽后家长可恢复一次。
 - **前端**：`ExamPagesEditor.vue`（原生 HTML5 拖排 + 上/下移按钮兜底触控）；
   202 后乐观重绘，轮询 `GET /api/exams/:id` 直到详情匹配目标序（`/api/tasks`
   是 requireParent，两端统一走详情轮询；60s 超时回滚，家长端补查任务错误）。
@@ -2354,7 +2353,8 @@ OCR 完成 → 检查 questions 是否有 is_correct=false
 1. 取下一个待办：
    SELECT * FROM tasks
    WHERE status = 0
-   ORDER BY priority DESC, created_at ASC
+     AND (kind <> 3 OR NOT EXISTS (SELECT 1 FROM tasks WHERE kind = 5 AND status = 0))
+   ORDER BY priority DESC, created_at ASC, id ASC
    LIMIT 1;
 2. 若无 → 休眠
 3. 有 → 
@@ -2366,7 +2366,7 @@ OCR 完成 → 检查 questions 是否有 is_correct=false
    c. 成功 → UPDATE status = 2（done）, finished_at = now
    d. 失败 → UPDATE status = 3（failed）, retry_count += 1, last_error = ?
       - 若 retry_count < 3 → status 重置为 0（重试）
-      - 若 retry_count ≥ 3 → 保持 failed
+      - 若 retry_count ≥ 3 → 保持 failed；仅失败的页重排在计数为 3 时允许家长显式恢复一次，入队时计数升至 4
 4. 继续下一个（循环，直到无 pending）
 ```
 

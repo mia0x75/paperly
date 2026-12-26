@@ -92,6 +92,16 @@ func (s *TaskService) Retry(ctx context.Context, id int64) (*domain.Task, error)
 		return nil, fmt.Errorf("%w: retry count reached the limit of %d", domain.ErrInvalidInput, domain.TaskMaxRetryCount)
 	}
 	n, err := s.repo.Retry(ctx, id)
+	return s.requeuedTask(ctx, id, n, err)
+}
+
+// RecoverReorder only requeues the original payload. The worker checks the target and workspace.
+func (s *TaskService) RecoverReorder(ctx context.Context, id int64) (*domain.Task, error) {
+	n, err := s.repo.RecoverReorder(ctx, id)
+	return s.requeuedTask(ctx, id, n, err)
+}
+
+func (s *TaskService) requeuedTask(ctx context.Context, id, n int64, err error) (*domain.Task, error) {
 	if err != nil {
 		return nil, fmt.Errorf("retry task: %w", err)
 	}
