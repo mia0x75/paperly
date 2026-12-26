@@ -154,38 +154,27 @@ func (s *SubjectService) Create(ctx context.Context, name string) (*domain.Subje
 	return created, nil
 }
 
-// Update renames a subject.
-func (s *SubjectService) Update(ctx context.Context, id int64, name string) error {
-	sub, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return err
+// Update validates both fields before writing either one.
+func (s *SubjectService) Update(ctx context.Context, id int64, name *string, mask *int) error {
+	if name != nil {
+		trimmed, err := validateSubjectName(*name)
+		if err != nil {
+			return err
+		}
+		name = &trimmed
 	}
-	trimmed, err := validateSubjectName(name)
-	if err != nil {
-		return err
+	if mask != nil && (*mask < 0 || *mask > domain.MaskMax) {
+		return fmt.Errorf("%w: mask must be between 0 and %d, got %d", domain.ErrInvalidInput, domain.MaskMax, *mask)
 	}
-	if sub.Name == trimmed {
-		// Renaming to the same name is a no-op and still returns success: the frontend
-		// just needs a 200 after saving, and an error would look like the rename failed.
+	if name == nil && mask == nil {
 		return nil
 	}
-	if _, err := s.repo.UpdateName(ctx, id, trimmed); err != nil {
-		return fmt.Errorf("update subject: %w", err)
-	}
-	return nil
-}
-
-// UpdateMask sets a subject's visibility mask. mask must be within 0~31 (low 3 stage
-// bits + high 2 track bits); 0 hides the subject from every stage/track.
-func (s *SubjectService) UpdateMask(ctx context.Context, id int64, mask int) error {
-	if mask < 0 || mask > domain.MaskMax {
-		return fmt.Errorf("%w: mask must be between 0 and %d, got %d", domain.ErrInvalidInput, domain.MaskMax, mask)
-	}
-	if _, err := s.repo.GetByID(ctx, id); err != nil {
+	n, err := s.repo.Update(ctx, id, name, mask)
+	if err != nil {
 		return err
 	}
-	if _, err := s.repo.UpdateMask(ctx, id, mask); err != nil {
-		return fmt.Errorf("update subject mask: %w", err)
+	if n == 0 {
+		return domain.ErrNotFound
 	}
 	return nil
 }

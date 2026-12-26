@@ -644,18 +644,18 @@ func TestSubjectServiceUpdateMask(t *testing.T) {
 	}}
 	svc := NewSubjectService(repo)
 
-	require.NoError(t, svc.UpdateMask(ctx, 5, domain.StageJunior|domain.StageSenior))
+	require.NoError(t, svc.Update(ctx, 5, nil, new(domain.StageJunior|domain.StageSenior)))
 	require.Equal(t, domain.StageJunior|domain.StageSenior, repo.rows[0].GradeMask)
 
 	// High 3 track bits are part of the mask: arts/science/general all accepted.
-	require.NoError(t, svc.UpdateMask(ctx, 5, domain.TrackArts))
+	require.NoError(t, svc.Update(ctx, 5, nil, new(domain.TrackArts)))
 	require.Equal(t, domain.TrackArts, repo.rows[0].GradeMask)
-	require.NoError(t, svc.UpdateMask(ctx, 5, domain.MaskAll))
+	require.NoError(t, svc.Update(ctx, 5, nil, new(domain.MaskAll)))
 	require.Equal(t, domain.MaskAll, repo.rows[0].GradeMask)
 
-	require.ErrorIs(t, svc.UpdateMask(ctx, 5, -1), domain.ErrInvalidInput)
-	require.ErrorIs(t, svc.UpdateMask(ctx, 5, domain.MaskMax+1), domain.ErrInvalidInput)
-	require.ErrorIs(t, svc.UpdateMask(ctx, 999, 1), domain.ErrNotFound)
+	require.ErrorIs(t, svc.Update(ctx, 5, nil, new(-1)), domain.ErrInvalidInput)
+	require.ErrorIs(t, svc.Update(ctx, 5, nil, new(domain.MaskMax+1)), domain.ErrInvalidInput)
+	require.ErrorIs(t, svc.Update(ctx, 999, nil, new(1)), domain.ErrNotFound)
 }
 
 func TestSubjectServiceGetMissing(t *testing.T) {
@@ -756,10 +756,15 @@ func (f *fakeSubjectRepo) Insert(_ context.Context, in *domain.Subject) (int64, 
 	return f.nextID, nil
 }
 
-func (f *fakeSubjectRepo) UpdateName(_ context.Context, id int64, name string) (int64, error) {
+func (f *fakeSubjectRepo) Update(_ context.Context, id int64, name *string, mask *int) (int64, error) {
 	for _, s := range f.rows {
 		if s.ID == id {
-			s.Name = name
+			if name != nil {
+				s.Name = *name
+			}
+			if mask != nil {
+				s.GradeMask = *mask
+			}
 			return 1, nil
 		}
 	}
@@ -802,16 +807,6 @@ func (f *fakeSubjectRepo) ListByIDs(_ context.Context, ids []int64) ([]*domain.S
 		}
 	}
 	return out, nil
-}
-
-func (f *fakeSubjectRepo) UpdateMask(_ context.Context, id int64, mask int) (int64, error) {
-	for _, s := range f.rows {
-		if s.ID == id {
-			s.GradeMask = mask
-			return 1, nil
-		}
-	}
-	return 0, nil
 }
 
 func (f *fakeSubjectRepo) CountExams(_ context.Context, id int64) (int64, error) {

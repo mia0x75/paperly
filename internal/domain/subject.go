@@ -106,10 +106,8 @@ type SubjectRepository interface {
 	GetByID(ctx context.Context, id int64) (*Subject, error)
 	// Insert adds a parent-created subject (source=SubjectSourceUser), returning the new id.
 	Insert(ctx context.Context, s *Subject) (int64, error)
-	// UpdateName renames, returning the affected count.
-	UpdateName(ctx context.Context, id int64, name string) (int64, error)
-	// UpdateMask sets the visibility mask (0~31), returning the affected count.
-	UpdateMask(ctx context.Context, id int64, mask int) (int64, error)
+	// Update changes the supplied fields together, preserving omitted fields.
+	Update(ctx context.Context, id int64, name *string, mask *int) (int64, error)
 	// CountExams returns how many exams reference the subject. The service blocks deletion while any
 	// do — otherwise the schema would silently SET NULL and detach exams from their subject.
 	CountExams(ctx context.Context, id int64) (int64, error)

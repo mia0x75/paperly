@@ -56,12 +56,17 @@ func (m *memSubjectRepo) Insert(_ context.Context, s *domain.Subject) (int64, er
 	return s.ID, nil
 }
 
-func (m *memSubjectRepo) UpdateName(_ context.Context, id int64, name string) (int64, error) {
-	s, err := m.GetByID(context.Background(), id)
+func (m *memSubjectRepo) Update(ctx context.Context, id int64, name *string, mask *int) (int64, error) {
+	s, err := m.GetByID(ctx, id)
 	if err != nil {
 		return 0, err
 	}
-	s.Name = name
+	if name != nil {
+		s.Name = *name
+	}
+	if mask != nil {
+		s.GradeMask = *mask
+	}
 	return 1, nil
 }
 
@@ -101,15 +106,6 @@ func (m *memSubjectRepo) ListByIDs(_ context.Context, ids []int64) ([]*domain.Su
 		}
 	}
 	return out, nil
-}
-
-func (m *memSubjectRepo) UpdateMask(_ context.Context, id int64, mask int) (int64, error) {
-	s, err := m.GetByID(context.Background(), id)
-	if err != nil {
-		return 0, err
-	}
-	s.GradeMask = mask
-	return 1, nil
 }
 
 func (m *memSubjectRepo) Delete(_ context.Context, id int64) (int64, error) {
@@ -460,6 +456,20 @@ func TestSubjectListRejectsBadGrade(t *testing.T) {
 	rec := doSettingsJSON(t, env.echo, http.MethodGet, "/api/subjects?grade=abc", "")
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	require.Equal(t, CodeValidation, decodeErr(t, rec).Code)
+}
+
+func TestSubjectUpdateNameAndMaskTogether(t *testing.T) {
+	env := newSettingsEnv(t)
+	before := *env.subj.rows[1]
+	rec := doSettingsJSON(t, env.echo, http.MethodPut, "/api/subjects/2", `{"name":"新名称","mask":64}`)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.Equal(t, before, *env.subj.rows[1])
+
+	rec = doSettingsJSON(t, env.echo, http.MethodPut, "/api/subjects/2", `{"name":" 新名称 ","mask":0}`)
+	require.Equal(t, http.StatusOK, rec.Code)
+	data := decodeData(t, rec)
+	require.Equal(t, "新名称", data["name"])
+	require.Equal(t, float64(0), data["mask"])
 }
 
 func TestSubjectUpdateMask(t *testing.T) {

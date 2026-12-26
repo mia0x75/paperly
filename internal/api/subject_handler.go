@@ -116,15 +116,8 @@ func (h *SubjectHandler) Update(c *echo.Context) error {
 		return fail(c, CodeInvalidBody, "invalid request body", err.Error())
 	}
 	ctx := c.Request().Context()
-	if req.Name != nil {
-		if err := h.svc.Update(ctx, id, *req.Name); err != nil {
-			return failSubject(c, err)
-		}
-	}
-	if req.Mask != nil {
-		if err := h.svc.UpdateMask(ctx, id, *req.Mask); err != nil {
-			return failSubject(c, err)
-		}
+	if err := h.svc.Update(ctx, id, req.Name, req.Mask); err != nil {
+		return failSubject(c, err)
 	}
 	// Return the Updated view rather than an empty body: the frontend would otherwise have to
 	// refetch the list by id to refresh, and saving one GET is not worth it — return the latest

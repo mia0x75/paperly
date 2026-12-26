@@ -170,21 +170,12 @@ func (r *SubjectRepoSQLite) Insert(ctx context.Context, s *domain.Subject) (int6
 	return id, nil
 }
 
-func (r *SubjectRepoSQLite) UpdateName(ctx context.Context, id int64, name string) (int64, error) {
+func (r *SubjectRepoSQLite) Update(ctx context.Context, id int64, name *string, mask *int) (int64, error) {
 	res, err := r.writeExt().ExecContext(ctx,
-		`UPDATE subjects SET name = ?, updated_at = datetime('now') WHERE id = ?`, name, id)
+		`UPDATE subjects SET name = COALESCE(?, name), mask = COALESCE(?, mask),
+		 updated_at = datetime('now') WHERE id = ?`, name, mask, id)
 	if err != nil {
-		return 0, fmt.Errorf("update subject name: %w", err)
-	}
-	return res.RowsAffected()
-}
-
-// mask: low 3 stage bits + high 2 track bits (0~31). Returns affected row count. Uses the write pool.
-func (r *SubjectRepoSQLite) UpdateMask(ctx context.Context, id int64, mask int) (int64, error) {
-	res, err := r.writeExt().ExecContext(ctx,
-		`UPDATE subjects SET mask = ?, updated_at = datetime('now') WHERE id = ?`, mask, id)
-	if err != nil {
-		return 0, fmt.Errorf("update subject mask: %w", err)
+		return 0, fmt.Errorf("update subject: %w", err)
 	}
 	return res.RowsAffected()
 }

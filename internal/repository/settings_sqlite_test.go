@@ -299,11 +299,12 @@ func TestSubjectRepoWriteOperations(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, domain.SubjectSourceUser, got.Source, "仓储写入的科目恒为自建")
 
-	_, err = repo.UpdateName(ctx, id, "自然科学")
+	_, err = repo.Update(ctx, id, new("自然科学"), nil)
 	require.NoError(t, err)
 	got, err = repo.GetByID(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, "自然科学", got.Name)
+	require.Equal(t, domain.MaskAll, got.GradeMask)
 
 	n, err := repo.Delete(ctx, id)
 	require.NoError(t, err)
@@ -384,13 +385,21 @@ func TestSubjectRepoUpdateMask(t *testing.T) {
 	id, err := repo.Insert(ctx, &domain.Subject{Code: "biology", Name: "生物", SortOrder: 1})
 	require.NoError(t, err)
 
-	n, err := repo.UpdateMask(ctx, id, domain.StagePrimary)
+	n, err := repo.Update(ctx, id, nil, new(domain.StagePrimary))
 	require.NoError(t, err)
 	require.EqualValues(t, 1, n)
 
 	got, err := repo.GetByID(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, domain.StagePrimary, got.GradeMask)
+	require.Equal(t, "生物", got.Name)
+
+	_, err = repo.Update(ctx, id, new("生命科学"), new(0))
+	require.NoError(t, err)
+	got, err = repo.GetByID(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, "生命科学", got.Name)
+	require.Zero(t, got.GradeMask)
 }
 
 // TestSubjectRepoImportSeedCarriesMask: the seed import persists the per-row mask
