@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"paperly/internal/backup"
 	"paperly/internal/domain"
 	"paperly/internal/health"
 	"paperly/internal/repository"
@@ -72,7 +73,8 @@ func TestSchedulerHealthCursor(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	cursors := repository.NewMaintenanceCursorRepoSQLite(db)
-	svc := health.NewService(repository.NewOpsRepoSQLite(db), repository.NewSystemMetricRepoSQLite(db), cursors, dir)
+	ops, met := repository.NewOpsRepoSQLite(db), repository.NewSystemMetricRepoSQLite(db)
+	svc := health.NewService(ops, met, cursors, dir, backup.NewService(ops, met, dir).List)
 	runner := &countingRunner{err: errRunFailed}
 	s := NewScheduler(runner, cursors, discardSlog())
 	check := func(status health.CheckStatus, value string) {

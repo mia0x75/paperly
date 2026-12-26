@@ -117,7 +117,7 @@ func newAdminTestEnv(t *testing.T) *adminTestEnv {
 	dataDir := t.TempDir()
 
 	bk := backup.NewService(ops, metric, dataDir)
-	hl := health.NewService(ops, metric, cursor, dataDir)
+	hl := health.NewService(ops, metric, cursor, dataDir, bk.List)
 
 	e := echo.New()
 	NewAdminHandler(bk, hl, service.NewSystemOpsService(ops, cursor), dataDir).

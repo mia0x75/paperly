@@ -21,6 +21,7 @@ import (
 	"os"
 	"time"
 
+	"paperly/internal/backup"
 	"paperly/internal/domain"
 )
 
@@ -75,11 +76,12 @@ type Report struct {
 }
 
 type Service struct {
-	opsRepo    domain.OpsRepository
-	metrics    domain.SystemMetricsRepository
-	cursorRepo domain.MaintenanceCursorRepository
-	dataDir    string
-	nowFn      func() time.Time
+	listBackups func() ([]backup.Info, error)
+	opsRepo     domain.OpsRepository
+	metrics     domain.SystemMetricsRepository
+	cursorRepo  domain.MaintenanceCursorRepository
+	dataDir     string
+	nowFn       func() time.Time
 }
 
 func NewService(
@@ -87,8 +89,9 @@ func NewService(
 	metrics domain.SystemMetricsRepository,
 	cursorRepo domain.MaintenanceCursorRepository,
 	dataDir string,
+	listBackups func() ([]backup.Info, error),
 ) *Service {
-	return &Service{opsRepo: opsRepo, metrics: metrics, cursorRepo: cursorRepo, dataDir: dataDir, nowFn: time.Now}
+	return &Service{opsRepo: opsRepo, metrics: metrics, cursorRepo: cursorRepo, dataDir: dataDir, nowFn: time.Now, listBackups: listBackups}
 }
 
 // Check runs all health-check items and returns the report.
@@ -185,6 +188,13 @@ func (s *Service) checkLastBackup(ctx context.Context) Check {
 	}
 	if age > WarnBackupAgeHours*time.Hour {
 		return warn(key, title, value, fmt.Sprintf("距上次备份已 %s，超过 %d 小时周期", age.Round(time.Hour), WarnBackupAgeHours))
+	}
+	items, err := s.listBackups()
+	if err != nil {
+		return warn(key, title, value, "部分备份无法读取，请检查备份目录")
+	}
+	if len(items) == 0 {
+		return warn(key, title, value, "未找到可读取的备份快照，请立即备份")
 	}
 	return ok(key, title, value, fmt.Sprintf("距今 %s", age.Round(time.Hour)))
 }

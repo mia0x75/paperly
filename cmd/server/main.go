@@ -206,7 +206,7 @@ func main() {
 	// Built after authSvc: the summary endpoints resolve the author's display name
 	// via AuthService (parent nickname / kid name) when signing an appended segment.
 	examHandler := api.NewExamHandler(examSvc, uploadGate, authSvc)
-	healthSvc := health.NewService(opsRepo, metricRepo, cursorRepo, dataDir)
+	healthSvc := health.NewService(opsRepo, metricRepo, cursorRepo, dataDir, backupSvc.List)
 	systemOpsSvc := service.NewSystemOpsService(opsRepo, cursorRepo)
 	adminHandler := api.NewAdminHandler(backupSvc, healthSvc, systemOpsSvc, dataDir)
 

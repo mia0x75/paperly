@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"paperly/internal/backup"
 	"paperly/internal/domain"
 )
 
@@ -105,7 +106,7 @@ func newHealthy(t *testing.T) (*Service, *fakeOpsRepo, *fakeMetricRepo, *fakeCur
 	}}
 	dir := t.TempDir()
 
-	svc := NewService(ops, met, cur, dir)
+	svc := NewService(ops, met, cur, dir, func() ([]backup.Info, error) { return []backup.Info{{Integrity: "ok"}}, nil })
 	svc.nowFn = func() time.Time { return testNow }
 	return svc, ops, met, cur, dir
 }
@@ -175,6 +176,13 @@ func TestHealthDatabaseIntegrityFail(t *testing.T) {
 	c := find(r, "database")
 	require.Equal(t, StatusError, c.Status)
 	require.Contains(t, c.Detail, "page 42 corrupt")
+}
+
+func TestHealthRecentBackupMissing(t *testing.T) {
+	svc, _, met, _, _ := newHealthy(t)
+	svc.listBackups = backup.NewService(nil, met, svc.dataDir).List
+	met.latest[domain.MetricBackupLastAt] = testNow.Add(-30 * time.Minute)
+	require.Equal(t, StatusWarn, svc.checkLastBackup(t.Context()).Status)
 }
 
 func TestHealthLastBackupStaleAndNever(t *testing.T) {
