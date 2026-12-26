@@ -183,7 +183,6 @@ import Select from "../components/ui/Select.vue";
 import DatePicker from "../components/ui/DatePicker.vue";
 import { ApiError } from "../api/client";
 import { examApi } from "../api/exam";
-import { kidApi } from "../api/kid";
 import { subjectApi, type Subject } from "../api/subject";
 import { useKidStore } from "../stores/kid";
 import { useKidSessionStore } from "../stores/kidSession";
@@ -277,7 +276,7 @@ function applyOwnerDefaults(kidID: number): void {
     return;
   }
   const owner = kidStore.list.find((k) => k.id === kidID);
-  if (owner && owner.grade > 0) form.grade = owner.grade;
+  form.grade = owner?.grade ?? 0;
 }
 
 let keySeq = 0;
@@ -329,16 +328,20 @@ watch(
   },
 );
 
-// On owner change: prefill grade (unless edited), reload per-kid subjects, reset stale subject pick.
-watch(
-  effectiveKidId,
-  async (id) => {
-    if (id <= 0) return;
-    form.subjectId = 0;
-    await loadSubjects();
-    applyOwnerDefaults(id);
-  },
-);
+watch(effectiveKidId, async (id, _, onCleanup) => {
+  form.subjectId = 0;
+  subjects.value = [];
+  applyOwnerDefaults(id);
+  if (id <= 0) return;
+  let current = true;
+  onCleanup(() => { current = false; });
+  try {
+    const list = await subjectApi.list(undefined, undefined, id);
+    if (current) subjects.value = list ?? [];
+  } catch {
+    // Keep the empty list; a failed request must never clear newer options.
+  }
+}, { immediate: true, flush: "sync" });
 
 /**
  * Typing marks the title "manually edited", stopping auto-generation.
@@ -445,34 +448,14 @@ async function submit(): Promise<void> {
   }
 }
 
-/**
- * loadSubjects loads the owning kid's subjects (kid_subjects). No mask fallback:
- * unconfigured yields empty. Silent on error — the page still renders, submit
- * stays disabled until a subject is chosen.
- */
-async function loadSubjects(): Promise<void> {
-  const id = effectiveKidId.value;
-  if (id <= 0) {
-    subjects.value = [];
-    return;
-  }
-  try {
-    subjects.value = (await subjectApi.list(undefined, undefined, id)) ?? [];
-  } catch {
-    subjects.value = [];
-  }
-}
-
 onMounted(async () => {
   try {
     // Deep-link entry may precede the layout: ensure the kid list is ready.
     // Kid side carries kidId in-session, no /api/kids fetch.
     if (!isKidRoute.value && kidStore.list.length === 0) {
       await kidStore.fetchList();
+      applyOwnerDefaults(effectiveKidId.value);
     }
-    // Subjects need the kid list ready first (grade prefill depends on it).
-    await loadSubjects();
-    if (effectiveKidId.value > 0) applyOwnerDefaults(effectiveKidId.value);
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e);
   }

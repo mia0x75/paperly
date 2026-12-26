@@ -10,6 +10,7 @@ import { flush, mountPage, type MountResult } from "./mount";
 import { pickDate, selectText, setSelectAt as pickSelect } from "./controls";
 import { testWindow } from "./setup";
 import { useKidStore } from "../src/stores/kid";
+import { subjectApi, type Subject } from "../src/api/subject";
 import { KID_ID_KEY, KID_NAME_KEY, KID_GRADE_KEY } from "../src/lib/kidSession";
 import ExamCreatePage from "../src/pages/ExamCreatePage.vue";
 import type { Document } from "happy-dom";
@@ -122,6 +123,37 @@ function dropFiles(doc: Document, files: File[]): void {
 const suite: TestSuite = {
   name: "ExamCreatePage（多图 / 标题 / 下拉 / 上传）",
   cases: [
+    ["往返切换孩子时只接受最新科目响应和默认年级", async () => {
+      const list = subjectApi.list;
+      const pending: PromiseWithResolvers<Subject[]>[] = [];
+      subjectApi.list = () => {
+        const request = Promise.withResolvers<Subject[]>();
+        pending.push(request);
+        return request.promise;
+      };
+      try {
+        const r = await mountCreate();
+        assertEqual(pending.length, 1, "初始化只加载一次");
+        useKidStore().select(8);
+        await flush();
+        assertIncludes(selectText(r.doc, 2), "初二", "立即更新年级");
+        useKidStore().select(7);
+        await flush();
+        pending[2]!.resolve([{ ...SUBJECTS[0]!, source: 1, mask: 1, mandatory: 1 }]);
+        await flush();
+        setSelectAt(r.doc, 1, "2");
+        pending[0]!.resolve([]);
+        pending[1]!.reject(new Error("旧请求失败"));
+        await flush();
+        assertIncludes(selectText(r.doc, 1), "数学", "过期成功和失败都不能清空科目");
+        assertIncludes(selectText(r.doc, 2), "初三", "不能覆盖当前年级");
+        useKidStore().select(8);
+        await flush();
+        assertNotIncludes(r.text, "数学", "等待期间清空旧选项");
+      } finally {
+        subjectApi.list = list;
+      }
+    }],
     // Grade defaults to the current kid's grade, so the parent needn't pick the
     // "default answer" themselves.
     ["年级默认预填当前孩子的年级，无需用户选择", async () => {
