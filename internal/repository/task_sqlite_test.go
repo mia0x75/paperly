@@ -35,6 +35,24 @@ VALUES (?, ?, ?, '{}', ?, ?)`,
 	return id
 }
 
+func TestBackupEnqueueAfterClockRollback(t *testing.T) {
+	ctx, tasks := t.Context(), NewTaskRepoSQLite(openTestDB(t))
+	backup := &domain.Task{Kind: domain.TaskKindBackup, Detail: "{}"}
+	for _, day := range []int{20270131, 20270101, 20270102} {
+		inserted, err := tasks.InsertBackupOnce(ctx, day, backup)
+		require.NoError(t, err)
+		require.True(t, inserted, "missing backup on %d", day)
+		task, err := tasks.Claim(ctx)
+		require.NoError(t, err)
+		require.NoError(t, tasks.Finish(ctx, task.ID))
+		_, err = tasks.ClearFinished(ctx)
+		require.NoError(t, err)
+		inserted, err = tasks.InsertBackupOnce(ctx, day, backup)
+		require.NoError(t, err)
+		require.False(t, inserted, "duplicate backup on %d after cleanup", day)
+	}
+}
+
 func TestGradeEnqueueSurvivesTaskCleanup(t *testing.T) {
 	r := NewTaskRepoSQLite(openTestDB(t))
 	ctx := t.Context()

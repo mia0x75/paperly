@@ -160,11 +160,12 @@ func (r *TaskRepoSQLite) ClearFinished(ctx context.Context) (int64, error) {
 }
 
 // InsertBackupOnce retains the local calendar day (YYYYMMDD) after task cleanup.
+// Only the same day is a duplicate: a clock correction can move the date backwards.
 func (r *TaskRepoSQLite) InsertBackupOnce(ctx context.Context, day int, task *domain.Task) (bool, error) {
 	return r.insertWithCursor(ctx, task, `INSERT INTO cursors(task_name,last_id,last_run_at)
 		VALUES('daily_backup',?,CURRENT_TIMESTAMP) ON CONFLICT(task_name) DO UPDATE SET
 		last_id=excluded.last_id,last_run_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
-		WHERE cursors.last_id < excluded.last_id`, day)
+		WHERE cursors.last_id <> excluded.last_id`, day)
 }
 
 // InsertGradeOnce keeps the enqueue cursor even after finished tasks are cleared.

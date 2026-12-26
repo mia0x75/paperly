@@ -95,7 +95,7 @@ func (f *fakeTaskStore) InsertGradeOnce(ctx context.Context, id int64, year int,
 }
 
 func (f *fakeTaskStore) InsertBackupOnce(ctx context.Context, day int, task *domain.Task) (bool, error) {
-	if day <= f.backupDay {
+	if day == f.backupDay {
 		return false, nil
 	}
 	f.backupDay = day

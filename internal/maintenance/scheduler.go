@@ -129,7 +129,9 @@ func (s *Scheduler) due(ctx context.Context) (bool, error) {
 	if cur.LastRunAt == nil || cur.LastStatus == domain.CursorStatusFailed {
 		return true, nil
 	}
-	return s.clock().Sub(*cur.LastRunAt) >= overdueAfter, nil
+	// A clock correction can leave the last successful run in the future.
+	elapsed := s.clock().Sub(*cur.LastRunAt)
+	return elapsed < 0 || elapsed >= overdueAfter, nil
 }
 
 // markDone writes back the cursor (last_run_at=now, last_status) for the next due check.

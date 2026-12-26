@@ -137,6 +137,23 @@ func TestSchedulerBacksUpOnNewLocalDayBeforeMaintenanceDue(t *testing.T) {
 	require.Empty(t, cursors.upserted)
 }
 
+func TestSchedulerRunsAfterClockRollback(t *testing.T) {
+	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.Local)
+	future := now.AddDate(0, 0, 30)
+	runner := &countingRunner{}
+	cursors := &fakeCursorRepo{cur: &domain.MaintenanceCursor{
+		LastRunAt: &future, LastStatus: domain.CursorStatusCompleted,
+	}}
+	s := newScheduler(runner, cursors, &now)
+	s.runIfDue(t.Context())
+	require.Equal(t, 1, runner.runs)
+	require.Len(t, cursors.upserted, 1)
+	cursors.cur = cursors.upserted[0]
+	require.Equal(t, now, *cursors.cur.LastRunAt)
+	s.runIfDue(t.Context())
+	require.Equal(t, 1, runner.runs)
+}
+
 func TestSchedulerRunsWhenOverdue(t *testing.T) {
 	now := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
 	overdue := now.Add(-25 * time.Hour)
