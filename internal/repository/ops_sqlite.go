@@ -72,24 +72,64 @@ func (r *OpsRepoSQLite) VerifyFileIntegrity(ctx context.Context, path string) (s
 }
 
 func verifyFileIntegrity(ctx context.Context, path string) (string, error) {
-	if err := validateBackupPath(path); err != nil {
+	conn, err := openBackupFile(path)
+	if err != nil {
 		return "", err
 	}
-	if _, err := os.Stat(path); err != nil {
-		return "", fmt.Errorf("stat backup file: %w", err)
-	}
-	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(%d)&mode=ro", url.PathEscape(path), busyTimeoutMS)
-	conn, err := sqlx.Open("sqlite", dsn)
-	if err != nil {
-		return "", fmt.Errorf("open backup file: %w", err)
-	}
 	defer func() { _ = conn.Close() }()
-
 	var result string
 	if err := conn.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&result); err != nil {
 		return "", fmt.Errorf("integrity check backup file: %w", err)
 	}
 	return result, nil
+}
+
+func openBackupFile(path string) (*sqlx.DB, error) {
+	if err := validateBackupPath(path); err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("stat backup file: %w", err)
+	}
+	dsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(%d)&mode=ro", url.PathEscape(path), busyTimeoutMS)
+	conn, err := sqlx.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open backup file: %w", err)
+	}
+	return conn, nil
+}
+
+// CheckBackupPages reads only the frozen snapshot. Never wait for the worker
+// here: the caller holds the lock the worker needs to finish a reorder.
+func (r *OpsRepoSQLite) CheckBackupPages(ctx context.Context, path string, check func(string, string) error) error {
+	conn, err := openBackupFile(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	var unfinished bool
+	if err := conn.GetContext(ctx, &unfinished, `SELECT EXISTS (SELECT 1 FROM tasks WHERE kind=? AND status!=?)`,
+		domain.TaskKindReorderPages, domain.TaskStatusDone); err != nil {
+		return fmt.Errorf("check page reorder: %w", err)
+	}
+	if unfinished {
+		return errors.New("unfinished page reorder; retry backup after reorder completes")
+	}
+	rows, err := conn.QueryContext(ctx, `SELECT file_path, sha256 FROM pages`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var file, digest string
+		if err := rows.Scan(&file, &digest); err != nil {
+			return err
+		}
+		if err := check(file, digest); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 // Main DB file size only (health check item 1); excludes -wal / -shm side files, which may

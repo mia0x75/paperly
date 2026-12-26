@@ -76,19 +76,25 @@ type Info struct {
 	CreatedAt  string `json:"created_at"`
 }
 
+type SnapshotStore interface {
+	VacuumInto(context.Context, string) error
+	VerifyFileIntegrity(context.Context, string) (string, error)
+	CheckBackupPages(context.Context, string, func(path, digest string) error) error
+}
+
 type Service struct {
 	// AssetLock also guards worker file moves during the database and asset snapshot.
 	AssetLock sync.Mutex
 	exportMu  sync.Mutex
 	exports   map[string]int
-	opsRepo   domain.OpsRepository
+	opsRepo   SnapshotStore
 	metrics   domain.SystemMetricsRepository
 	dataDir   string
 	nowFn     func() time.Time
 }
 
 // dataDir is the data root; backups are written under <dataDir>/backup/.
-func NewService(opsRepo domain.OpsRepository, metrics domain.SystemMetricsRepository, dataDir string) *Service {
+func NewService(opsRepo SnapshotStore, metrics domain.SystemMetricsRepository, dataDir string) *Service {
 	return &Service{
 		exports: make(map[string]int),
 		opsRepo: opsRepo,
@@ -127,6 +133,13 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 	} else if !os.IsNotExist(err) {
 		return nil, 0, s.fail(ctx, fmt.Errorf("check backup target: %w", err))
 	}
+	// Never merge a previous run's files into the copy being verified.
+	assetRoot := filepath.Join(dir, copiedDirName("assets", ts))
+	if st, err := os.Lstat(assetRoot); err == nil && !st.Mode().IsRegular() {
+		return nil, 0, s.fail(ctx, fmt.Errorf("backup assets %s: %w", ts, os.ErrExist))
+	} else if err != nil && !os.IsNotExist(err) {
+		return nil, 0, s.fail(ctx, fmt.Errorf("check backup assets: %w", err))
+	}
 	if err := s.opsRepo.VacuumInto(ctx, dbPath); err != nil {
 		return nil, 0, s.fail(ctx, err)
 	}
@@ -149,14 +162,7 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 		return nil, 0, s.fail(ctx, fmt.Errorf("stat backup file: %w", err))
 	}
 
-	// After step 2, any failure must clear this run's artifacts.
-	//
-	// Reason: the backup directory is flat
-	// (<prefix><ts>.db + .manifest.json + assets_<ts>/), so a leftover .db
-	// without a manifest would be listed by List() as a valid backup, and the
-	// parent would only find out later that the "latest backup" is unusable —
-	// that is the real data loss. Better to void this whole backup than leave a
-	// half-done that looks successful.
+	// Only a verified snapshot gets a manifest and becomes visible to downloads.
 	abort := func(cause error) (*Manifest, int, error) {
 		discardBackup(dir, ts)
 		return nil, 0, s.fail(ctx, cause)
@@ -167,6 +173,13 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 	assetsBytes, err := copyDirInto(filepath.Join(s.dataDir, "assets"), dir, ts)
 	if err != nil {
 		return abort(fmt.Errorf("backup assets: %w", err))
+	}
+
+	err = s.opsRepo.CheckBackupPages(ctx, dbPath, func(path, digest string) error {
+		return verifyCopiedPage(assetRoot, path, digest)
+	})
+	if err != nil {
+		return abort(fmt.Errorf("verify backup pages: %w", err))
 	}
 
 	m := &Manifest{

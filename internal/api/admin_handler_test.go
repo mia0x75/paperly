@@ -29,6 +29,10 @@ type adminOpsRepo struct {
 func (f *adminOpsRepo) VacuumInto(_ context.Context, p string) error {
 	return os.WriteFile(p, []byte("SQLite format 3\x00"), 0o600)
 }
+func (*adminOpsRepo) CheckBackupPages(context.Context, string, func(string, string) error) error {
+	return nil
+}
+
 func (f *adminOpsRepo) VerifyFileIntegrity(_ context.Context, _ string) (string, error) {
 	if f.verifyErr != nil {
 		return "", f.verifyErr

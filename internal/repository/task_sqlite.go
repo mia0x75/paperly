@@ -220,6 +220,7 @@ func (r *TaskRepoSQLite) Insert(ctx context.Context, t *domain.Task) (int64, err
 // Single-statement UPDATE ... WHERE id=(SELECT id ... LIMIT 1) fetch-and-occupies atomically.
 // Queue head: priority DESC, created_at ASC, id ASC (uses index idx_tasks_status_priority).
 // Returns domain.ErrNotFound when queue is empty. Uses the write pool.
+// A backup would fail verification while a page reorder is pending, even at higher priority.
 func (r *TaskRepoSQLite) Claim(ctx context.Context) (*domain.Task, error) {
 	var t domain.Task
 	err := r.writeExt().GetContext(ctx, &t, `
@@ -228,11 +229,13 @@ SET status = ?, started_at = datetime('now')
 WHERE id = (
 	SELECT id FROM tasks
 	WHERE status = ?
+	  AND (kind <> ? OR NOT EXISTS (SELECT 1 FROM tasks WHERE kind = ? AND status = ?))
 	ORDER BY priority DESC, created_at ASC, id ASC
 	LIMIT 1
 )
 RETURNING `+taskColumns,
-		domain.TaskStatusRunning, domain.TaskStatusPending)
+		domain.TaskStatusRunning, domain.TaskStatusPending,
+		domain.TaskKindBackup, domain.TaskKindReorderPages, domain.TaskStatusPending)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domain.ErrNotFound
 	}

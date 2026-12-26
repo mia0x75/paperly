@@ -178,6 +178,19 @@ func TestTaskRepoClaimPicksPriorityThenFIFO(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }
 
+func TestClaimFinishesPendingReorderBeforeBackup(t *testing.T) {
+	ctx, db := t.Context(), openTestDB(t)
+	r := NewTaskRepoSQLite(db)
+	backup := insertTimedTask(t, db, domain.TaskKindBackup, 80, domain.TaskStatusPending, sqlDateTime(time.Now()), "")
+	reorder := insertTimedTask(t, db, domain.TaskKindReorderPages, 60, domain.TaskStatusPending, sqlDateTime(time.Now()), "")
+	for _, id := range []int64{reorder, backup} {
+		task, err := r.Claim(ctx)
+		require.NoError(t, err)
+		require.Equal(t, id, task.ID)
+		require.NoError(t, r.Finish(ctx, id))
+	}
+}
+
 func TestTaskRepoClaimMarksRunningAndReturnsDetail(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)

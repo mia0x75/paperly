@@ -197,18 +197,7 @@ func writeTarEntry(tw *tar.Writer, base, dir string, e os.DirEntry) error {
 	return nil
 }
 
-// Restore is deliberately not implemented.
-//
-// The requirements pin down "asset files are not included in backups — backups
-// only cover the DB". A complete "upload a backup package and restore" would
-// have to restore both the DB and assets/, which conflicts with that; and
-// restoring only the DB would lose all page images (exams are tightly bound to
-// their volume, and deleting a volume deletes its directory). Until the
-// requirements define a restore semantics (write-stall window, conflict
-// handling, assets alignment rules), this returns an explicit error rather
-// than silently doing half the job.
+// Restore requires replacing the database and its matching assets together offline.
 func (s *Service) Restore(_ context.Context, _ string) error {
-	return errors.New("restore from uploaded backup is not supported: " +
-		"REQUIREMENTS 8.2 limits backups to the DB; asset files are not included; " +
-		"restore semantics (write-stall window / assets alignment) are not defined in requirements yet")
+	return errors.New("online restore is not supported; see REQUIREMENTS 8.2 for offline restore checks")
 }

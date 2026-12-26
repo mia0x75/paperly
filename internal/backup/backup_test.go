@@ -2,8 +2,10 @@ package backup
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,16 +14,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"paperly/internal/domain"
+	"paperly/internal/repository"
 )
 
 // fakeOpsRepo records calls and can inject failures.
 type fakeOpsRepo struct {
-	onVacuum      func()
-	vacuumErr     error
-	verifyResult  string
-	verifyErr     error
-	vacuumPaths   []string
-	optimizeCalls int
+	onVacuum     func()
+	vacuumErr    error
+	verifyResult string
+	verifyErr    error
+	vacuumPaths  []string
 }
 
 func (f *fakeOpsRepo) VacuumInto(_ context.Context, dest string) error {
@@ -36,9 +38,9 @@ func (f *fakeOpsRepo) VacuumInto(_ context.Context, dest string) error {
 	return os.WriteFile(dest, []byte("SQLite format 3\x00fake"), 0o600)
 }
 
-func (f *fakeOpsRepo) Optimize(context.Context) error { f.optimizeCalls++; return nil }
-
-func (f *fakeOpsRepo) IntegrityCheck(context.Context) (string, error) { return "ok", nil }
+func (*fakeOpsRepo) CheckBackupPages(context.Context, string, func(string, string) error) error {
+	return nil
+}
 
 func (f *fakeOpsRepo) VerifyFileIntegrity(context.Context, string) (string, error) {
 	if f.verifyErr != nil {
@@ -48,15 +50,6 @@ func (f *fakeOpsRepo) VerifyFileIntegrity(context.Context, string) (string, erro
 		return "ok", nil
 	}
 	return f.verifyResult, nil
-}
-
-func (f *fakeOpsRepo) DBSize(context.Context) (int64, error) { return 1 << 20, nil }
-func (f *fakeOpsRepo) ListSchemaMigrations(context.Context) ([]*domain.SchemaMigration, error) {
-	return []*domain.SchemaMigration{}, nil
-}
-
-func (f *fakeOpsRepo) SchemaDisplayTag(context.Context) (string, error) {
-	return "v1.0.0", nil
 }
 
 // fakeMetricRepo records the Inc/SetMax sequence.
@@ -124,6 +117,56 @@ func newTestService(t *testing.T, now time.Time) (*Service, *fakeOpsRepo, *fakeM
 	svc := NewService(ops, met, dir)
 	svc.nowFn = func() time.Time { return now }
 	return svc, ops, met, dir
+}
+
+func TestCreateChecksSnapshotPagesBeforePublishing(t *testing.T) {
+	svc, _, metrics, root := newTestService(t, fixedNow())
+	db, err := repository.Open(t.Context(), filepath.Join(root, "main.db"))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.Close()) }()
+	svc.opsRepo = repository.NewOpsRepoSQLite(db)
+	dir := filepath.Join(svc.backupRoot(), "weekly")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	for i := 1; i <= WeeklyKeep; i++ {
+		seedSnapshot(t, dir, fixedNow().Add(-time.Duration(i)*time.Hour).Format(backupTimestampLayout))
+	}
+	_, err = db.Write().Exec(`INSERT INTO exams(id, uploaded_by) VALUES (1,1)`)
+	require.NoError(t, err)
+	_, err = db.Write().Exec(`INSERT INTO pages(exam_id,page_index,file_path,sha256) VALUES (1,1,'assets/page.webp',?)`, fmt.Sprintf("%x", sha256.Sum256([]byte("good"))))
+	require.NoError(t, err)
+	reject := func(reason string) {
+		t.Helper()
+		m, n, err := svc.Create(t.Context())
+		require.ErrorContains(t, err, reason)
+		require.Nil(t, m)
+		require.Zero(t, n)
+		entries, err := os.ReadDir(dir)
+		require.NoError(t, err)
+		require.Len(t, entries, WeeklyKeep*2)
+		require.Zero(t, metrics.count(domain.MetricBackupSuccess))
+	}
+	reject("page.webp")
+	stale := filepath.Join(dir, copiedDirName("assets", fixedNow().Format(backupTimestampLayout)))
+	require.NoError(t, os.Mkdir(stale, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(stale, "page.webp"), []byte("good"), 0o600))
+	_, _, err = svc.Create(t.Context())
+	require.ErrorIs(t, err, os.ErrExist)
+	require.NoError(t, os.RemoveAll(stale))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "assets"), 0o750))
+	page := filepath.Join(root, "assets", "page.webp")
+	require.NoError(t, os.WriteFile(page, []byte("oops"), 0o600))
+	reject("SHA-256")
+	require.NoError(t, os.WriteFile(page, []byte("good"), 0o600))
+	_, err = db.Write().Exec(`INSERT INTO tasks(kind) VALUES (?)`, domain.TaskKindReorderPages)
+	require.NoError(t, err)
+	reject("reorder")
+	require.True(t, svc.AssetLock.TryLock())
+	svc.AssetLock.Unlock()
+	_, err = db.Write().Exec(`UPDATE tasks SET status=? WHERE kind=?`, domain.TaskStatusDone, domain.TaskKindReorderPages)
+	require.NoError(t, err)
+	_, n, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
 }
 
 func TestBackupLocksAssets(t *testing.T) {
@@ -464,7 +507,5 @@ func TestCreateSuccessDespiteMetricWriteFailure(t *testing.T) {
 	require.Equal(t, 0, pruned)
 	require.Equal(t, "ok", m.DBIntegrity)
 }
-
-func (m *fakeOpsRepo) WithTx(tx domain.Tx) domain.OpsRepository { return m }
 
 func (m *fakeMetricRepo) WithTx(tx domain.Tx) domain.SystemMetricsRepository { return m }
