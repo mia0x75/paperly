@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -77,7 +78,7 @@ func TestGradeYearUpgrade(t *testing.T) {
 				require.Equal(t, []int{tc.want, year, year, year - 1, year}, years)
 				require.NoError(t, db.Close())
 			}
-			copies, err := filepath.Glob(path + ".pre-0002-*")
+			copies, err := filepath.Glob(path + ".pre-0002-*.db")
 			require.NoError(t, err)
 			require.Len(t, copies, 1)
 			check, err := verifyFileIntegrity(ctx, copies[0])
@@ -100,6 +101,12 @@ func TestGradeYearUpgradeRollsBack(t *testing.T) {
 	_, err = old.ExecContext(ctx, `INSERT INTO kids(name,grade,access_code,pin_hash) VALUES ('old',7,'a','!');
 		CREATE TRIGGER reject_backfill BEFORE UPDATE ON kids BEGIN SELECT RAISE(ABORT,'reject backfill'); END;`)
 	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path+".pre-0002-tmp-stale.db", []byte("partial"), 0o600))
+	require.NoError(t, os.WriteFile(path+".pre-0002-legacy.db", []byte("old"), 0o600))
+	_, err = Open(ctx, path)
+	require.ErrorContains(t, err, "reject backfill")
+	oldTime := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	require.NoError(t, os.Chtimes(path+".pre-0002-safety.db", oldTime, oldTime))
 	_, err = Open(ctx, path)
 	require.ErrorContains(t, err, "reject backfill")
 	var version, columns int
@@ -107,6 +114,15 @@ func TestGradeYearUpgradeRollsBack(t *testing.T) {
 	require.Equal(t, 1, version)
 	require.NoError(t, old.GetContext(ctx, &columns, `SELECT count(*) FROM pragma_table_info('kids') WHERE name='grade_year'`))
 	require.Zero(t, columns)
+	copies, err := filepath.Glob(path + ".pre-0002-*")
+	require.NoError(t, err)
+	require.Equal(t, []string{path + ".pre-0002-safety.db", path + ".pre-0002-safety.db.json"}, copies)
+	info, err := os.Stat(path + ".pre-0002-safety.db")
+	require.NoError(t, err)
+	require.True(t, info.ModTime().Equal(oldTime), "retry should reuse the verified safety copy")
+	result, err := verifyFileIntegrity(ctx, path+".pre-0002-safety.db")
+	require.NoError(t, err)
+	require.Equal(t, "ok", result)
 }
 
 func TestOpenCreatesAllBaselineTables(t *testing.T) {

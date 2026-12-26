@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -290,26 +291,88 @@ func (d *DB) migrate(ctx context.Context) error {
 	return tx.Commit()
 }
 
-func (d *DB) backupBeforeGradeYear(ctx context.Context) error {
-	f, err := os.CreateTemp(filepath.Dir(d.path), filepath.Base(d.path)+".pre-0002-*.db")
+type migrationBackupMeta struct {
+	SourceSize    int64     `json:"source_size"`
+	SourceModTime time.Time `json:"source_mtime"`
+}
+
+// cleanupMigrationBackups removes stale safety copies and interrupted temp files
+// once a verified copy for the current source database is in place.
+func cleanupMigrationBackups(path, keepName string) error {
+	dir := filepath.Dir(path)
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
-	if err := f.Close(); err != nil {
+	prefix := filepath.Base(path) + ".pre-0002-"
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasPrefix(name, prefix) || name == keepName ||
+			name == keepName+".json" {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d *DB) backupBeforeGradeYear(ctx context.Context) error {
+	backupPath := d.path + ".pre-0002-safety.db"
+	metaPath := backupPath + ".json"
+	src, err := os.Stat(d.path)
+	if err != nil {
 		return err
 	}
-	if _, err := d.write.ExecContext(ctx, `VACUUM INTO ?`, f.Name()); err != nil {
-		_ = os.Remove(f.Name())
+	want := migrationBackupMeta{SourceSize: src.Size(), SourceModTime: src.ModTime()}
+	if blob, err := os.ReadFile(metaPath); err == nil {
+		var have migrationBackupMeta
+		if json.Unmarshal(blob, &have) == nil && have.SourceSize == want.SourceSize &&
+			have.SourceModTime.Equal(want.SourceModTime) {
+			if result, err := verifyFileIntegrity(ctx, backupPath); err == nil && result == "ok" {
+				return cleanupMigrationBackups(d.path, filepath.Base(backupPath))
+			}
+		}
+	}
+	if err := os.Remove(backupPath); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	result, err := verifyFileIntegrity(ctx, f.Name())
+	_ = os.Remove(metaPath)
+
+	tmp, err := os.CreateTemp(filepath.Dir(d.path), filepath.Base(d.path)+".pre-0002-tmp-*.db")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	created := false
+	defer func() {
+		if !created {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := d.write.ExecContext(ctx, `VACUUM INTO ?`, tmpPath); err != nil {
+		return err
+	}
+	result, err := verifyFileIntegrity(ctx, tmpPath)
 	if err != nil {
 		return err
 	}
 	if result != "ok" {
 		return fmt.Errorf("integrity check: %s", result)
 	}
-	return nil
+	if err := os.Rename(tmpPath, backupPath); err != nil {
+		return err
+	}
+	created = true
+	if blob, err := json.Marshal(want); err == nil {
+		_ = os.WriteFile(metaPath, blob, 0o640)
+	}
+	return cleanupMigrationBackups(d.path, filepath.Base(backupPath))
 }
 
 func initGradeYears(ctx context.Context, tx *sqlx.Tx, now time.Time) error {
