@@ -114,6 +114,13 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 	dbName := backupFilePrefix + ts + ".db"
 	dbPath := filepath.Join(dir, dbName)
 
+	// AssetLock serializes manual and scheduled runs, but they can share a second.
+	// VacuumInto removes its target, so never pass it an existing snapshot.
+	if _, err := os.Lstat(dbPath); err == nil {
+		return nil, 0, s.fail(ctx, fmt.Errorf("backup %s: %w", dbName, os.ErrExist))
+	} else if !os.IsNotExist(err) {
+		return nil, 0, s.fail(ctx, fmt.Errorf("check backup target: %w", err))
+	}
 	if err := s.opsRepo.VacuumInto(ctx, dbPath); err != nil {
 		return nil, 0, s.fail(ctx, err)
 	}

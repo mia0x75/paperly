@@ -176,6 +176,24 @@ func TestBackupCreateHappyPath(t *testing.T) {
 	require.Equal(t, m.Timestamp, back.Timestamp)
 }
 
+func TestCreateSameSecondPreservesBackup(t *testing.T) {
+	svc, ops, _, dir := newTestService(t, fixedNow())
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "assets"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "assets", "page.png"), []byte("original"), 0o600))
+	m, _, err := svc.Create(t.Context())
+	require.NoError(t, err)
+	ops.verifyErr = errors.New("second verification failed")
+	_, _, err = svc.Create(t.Context())
+	require.Error(t, err)
+	d := filepath.Join(svc.backupRoot(), m.Tier)
+	require.FileExists(t, filepath.Join(d, m.DBFile))
+	require.FileExists(t, filepath.Join(d, backupFilePrefix+m.Timestamp+".manifest.json"))
+	page, err := os.ReadFile(filepath.Join(d, "assets_"+m.Timestamp, "page.png"))
+	require.NoError(t, err)
+	require.Equal(t, "original", string(page))
+	require.Len(t, ops.vacuumPaths, 1)
+}
+
 func TestBackupCreateTierRouting(t *testing.T) {
 	cases := []struct {
 		name string
