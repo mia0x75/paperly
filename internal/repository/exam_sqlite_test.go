@@ -177,8 +177,9 @@ func TestExamRepoUpdate(t *testing.T) {
 	ok, err := repo.UpdateSummary(ctx, id, "", "更新备注")
 	require.NoError(t, err)
 	require.True(t, ok)
+	original := &domain.ExamFields{Grade: got.Grade}
 	got.Grade = &grade
-	require.NoError(t, repo.Update(ctx, got))
+	require.NoError(t, repo.Update(ctx, got, original))
 
 	again, err := repo.GetByID(ctx, id)
 	require.NoError(t, err)
@@ -186,7 +187,7 @@ func TestExamRepoUpdate(t *testing.T) {
 	require.NotNil(t, again.Summary)
 	require.Equal(t, "更新备注", *again.Summary)
 
-	require.ErrorIs(t, repo.Update(ctx, &domain.Exam{ID: 99999}), domain.ErrNotFound)
+	require.ErrorIs(t, repo.Update(ctx, &domain.Exam{ID: 99999}, nil), domain.ErrNotFound)
 }
 
 func TestExamRepoSoftDelete(t *testing.T) {

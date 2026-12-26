@@ -847,6 +847,8 @@ const suite: TestSuite = {
       assertEqual(body.exam_type, 3, "exam_type");
       assertEqual(body.exam_date, "2024-11-01", "exam_date");
       assertEqual(body.kid_id, 7, "kid_id 保持");
+      const { original, ...fields } = body;
+      assertEqual(JSON.stringify(original), JSON.stringify(fields), "未修改时原始资料与保存字段一致");
       assertIncludes(r.text, "已保存", "保存成功提示");
     }],
 

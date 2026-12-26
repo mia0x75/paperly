@@ -49,7 +49,7 @@ func (d dateOnly) Value() (driver.Value, error) {
 	return d.t.Format(dateLayout), nil
 }
 
-// examWrite carries named params for Insert/Update: same fields as domain.Exam except
+// examWrite carries named params for Insert: same fields as domain.Exam except
 // ExamDate is a dateOnly, so the domain layer stays untouched.
 type examWrite struct {
 	ID            int64    `db:"id"`
@@ -234,18 +234,24 @@ func (r *ExamRepoSQLite) List(ctx context.Context, f domain.ListExamFilter) ([]*
 // (title/subject_id/grade/exam_type/exam_date/kid_id) through the write pool.
 // uploaded_by is a done fact — editing shouldn't rewrite "who uploaded it" — so it's
 // left alone.
-func (r *ExamRepoSQLite) Update(ctx context.Context, p *domain.Exam) error {
-	res, err := r.writeExt().NamedExecContext(ctx, `
-UPDATE exams SET
-	title = :title,
-	subject_id = :subject_id, grade = :grade, exam_type = :exam_type,
-	exam_date = :exam_date, kid_id = :kid_id,
-	updated_at = CURRENT_TIMESTAMP
-WHERE id = :id`, newExamWrite(p))
+func (r *ExamRepoSQLite) Update(ctx context.Context, p *domain.Exam, original *domain.ExamFields) error {
+	q := `UPDATE exams SET title = ?, subject_id = ?, grade = ?, exam_type = ?,
+		exam_date = ?, kid_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+	args := []any{p.Title, p.SubjectID, p.Grade, p.ExamType, dateOnly{t: p.ExamDate}, p.KidID, p.ID}
+	if original != nil {
+		// SQLite IS compares nullable values, including NULL against NULL.
+		q += ` AND title IS ? AND subject_id IS ? AND grade IS ? AND exam_type IS ? AND exam_date IS ? AND kid_id IS ?`
+		args = append(args, original.Title, original.SubjectID, original.Grade, original.ExamType, original.ExamDate, original.KidID)
+	}
+	res, err := r.writeExt().ExecContext(ctx, q, args...)
 	if err != nil {
 		return fmt.Errorf("update exam: %w", err)
 	}
-	return affectedOrNotFound(res, "exam")
+	err = affectedOrNotFound(res, "exam")
+	if original != nil && errors.Is(err, domain.ErrNotFound) {
+		return fmt.Errorf("%w: 试卷资料已变更，请刷新后重新编辑", domain.ErrInvalidState)
+	}
+	return err
 }
 
 // UpdateSummary writes the summary only if it still equals expectedOld (optimistic

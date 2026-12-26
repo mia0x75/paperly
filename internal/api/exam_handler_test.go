@@ -23,6 +23,7 @@ import (
 
 	"paperly/internal/domain"
 	httpmw "paperly/internal/http/middleware"
+	"paperly/internal/repository"
 	"paperly/internal/service"
 	"paperly/internal/storage"
 )
@@ -87,7 +88,7 @@ func (r *fakePaperRepo) List(_ context.Context, f domain.ListExamFilter) ([]*dom
 	return out, next, nil
 }
 
-func (r *fakePaperRepo) Update(_ context.Context, p *domain.Exam) error {
+func (r *fakePaperRepo) Update(_ context.Context, p *domain.Exam, _ *domain.ExamFields) error {
 	cur, ok := r.byID[p.ID]
 	if !ok {
 		return domain.ErrNotFound
@@ -422,6 +423,28 @@ func TestAPIExamListFilterValidation(t *testing.T) {
 		require.Equal(t, http.StatusOK, status, "合法参数应 200：%s", q)
 		require.Equal(t, float64(CodeOK), resp["code"], "合法参数应 0：%s", q)
 	}
+}
+
+func TestAPIExamUpdateRejectsStaleMetadata(t *testing.T) {
+	dir := t.TempDir()
+	db, err := repository.Open(t.Context(), filepath.Join(dir, "exam.db"))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.Close()) }()
+	repo := repository.NewExamRepoSQLite(db)
+	grade := 7
+	id, err := repo.Insert(t.Context(), &domain.Exam{Grade: &grade, UploadedBy: domain.UploadedByParent, Status: domain.ExamStatusActive})
+	require.NoError(t, err)
+	e := echo.New()
+	NewExamHandler(service.NewExamService(repo, newFakePageRepo(), dir, nil), nil, nil).RegisterRoutes(e.Group("/api"))
+	url := fmt.Sprintf("/api/exams/%d", id)
+	status, _ := doJSON(t, e, http.MethodPut, url, `{"grade":8,"original":{"grade":7}}`)
+	require.Equal(t, http.StatusOK, status)
+	_, resp := doJSON(t, e, http.MethodPut, url, `{"title":"新标题","grade":7,"original":{"grade":7}}`)
+	require.EqualValues(t, CodeInvalidState, resp["code"])
+	got, err := repo.GetByID(t.Context(), id)
+	require.NoError(t, err)
+	require.Equal(t, 8, *got.Grade)
+	require.Nil(t, got.Title)
 }
 
 func TestAPIExamUpdateAndSoftDelete(t *testing.T) {

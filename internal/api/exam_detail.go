@@ -69,13 +69,9 @@ func (h *ExamHandler) Update(c *echo.Context) error {
 		return fail(c, CodeValidation, "invalid exam id", err.Error())
 	}
 	var req struct {
-		Title         *string `json:"title"`
-		SubjectID     *int64  `json:"subject_id"`
-		Grade         *int    `json:"grade"`
-		ExamType      *int    `json:"exam_type"`
-		ExamDate      *string `json:"exam_date"`
-		KidID         *int64  `json:"kid_id"`
-		SummarySource *int    `json:"summary_source"`
+		domain.ExamFields
+		Original      *domain.ExamFields `json:"original"`
+		SummarySource *int               `json:"summary_source"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return fail(c, CodeInvalidBody, "invalid request body", err.Error())
@@ -95,6 +91,7 @@ func (h *ExamHandler) Update(c *echo.Context) error {
 		}
 	}
 	exam, err := h.svc.Update(c.Request().Context(), id, service.UpdateExamReq{
+		Original:      req.Original,
 		Title:         req.Title,
 		SubjectID:     req.SubjectID,
 		Grade:         req.Grade,

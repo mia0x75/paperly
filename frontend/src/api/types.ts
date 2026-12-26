@@ -214,7 +214,11 @@ export interface SummaryResponse {
  * complete state back.
  * owner_kid_id null means unassign (uploader uploader_* is immutable and not here).
  */
-export interface UpdateExamReq {
+export interface UpdateExamReq extends ExamFields {
+  original?: ExamFields;
+}
+
+export interface ExamFields {
   /** Exam title. null clears the title. */
   title: string | null;
   /** Structured column (no more subject text column). null clears. */

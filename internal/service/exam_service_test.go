@@ -85,7 +85,7 @@ func (m *mockPaperRepo) List(_ context.Context, f domain.ListExamFilter) ([]*dom
 	return out, 0, nil
 }
 
-func (m *mockPaperRepo) Update(_ context.Context, p *domain.Exam) error {
+func (m *mockPaperRepo) Update(_ context.Context, p *domain.Exam, _ *domain.ExamFields) error {
 	cur, ok := m.byID[p.ID]
 	if !ok {
 		return domain.ErrNotFound

@@ -304,7 +304,7 @@ import { formatDateTime } from "../lib/date";
 import { GRADE_OPTIONS, gradeLabelOr } from "../lib/grade";
 import { kidNameById } from "../lib/kid";
 import { EXAM_TYPE_OPTIONS } from "../lib/examTitle";
-import { TASK_STATUS, KID_STATUS, EXAM_STATUS, type ExamDetail, type PageOpsPayload, type PageSummary } from "../api/types";
+import { TASK_STATUS, KID_STATUS, EXAM_STATUS, type ExamDetail, type ExamFields, type PageOpsPayload, type PageSummary } from "../api/types";
 import type { SelectOption } from "../lib/ui";
 
 /**
@@ -398,6 +398,7 @@ const kidOptions = computed<readonly SelectOption<number>[]>(() => {
   return opts;
 });
 
+let original: ExamFields | undefined;
 const form = reactive({
   title: "",
   kidId: 0,
@@ -568,6 +569,14 @@ async function load(): Promise<void> {
 function openEdit(): void {
   const p = exam.value;
   if (p === null) return;
+  original = {
+    title: p.title ?? null,
+    subject_id: p.subject_id ?? null,
+    grade: p.grade ?? null,
+    exam_type: p.exam_type ?? null,
+    exam_date: p.exam_date ?? null,
+    kid_id: p.kid_id ?? null,
+  };
   form.title = p.title ?? "";
   form.kidId = p.kid_id ?? 0;
   form.subjectId = p.subject_id ?? 0;
@@ -600,6 +609,7 @@ async function save(): Promise<void> {
   try {
     // Kid side passes current ownership through (backend force-keeps); parent: 0 = unassigned, else picked.
     const updated = await examApi.update(id, {
+      original,
       title: form.title.trim(),
       subject_id: form.subjectId,
       grade: form.grade,

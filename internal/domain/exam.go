@@ -113,13 +113,23 @@ type ListExamFilter struct {
 	Limit int
 }
 
+// ExamFields captures the editable metadata at form open, with a calendar date.
+type ExamFields struct {
+	Title     *string `json:"title"`
+	SubjectID *int64  `json:"subject_id"`
+	Grade     *int    `json:"grade"`
+	ExamType  *int    `json:"exam_type"`
+	ExamDate  *string `json:"exam_date"`
+	KidID     *int64  `json:"kid_id"`
+}
+
 // ExamRepository is the exam data-access contract.
 type ExamRepository interface {
 	Insert(ctx context.Context, p *Exam) (int64, error)
 	GetByID(ctx context.Context, id int64) (*Exam, error)
 	// List returns one page (<= f.Limit rows, id DESC) and the next cursor (0 = no more).
 	List(ctx context.Context, f ListExamFilter) (items []*Exam, nextCursor int64, err error)
-	Update(ctx context.Context, p *Exam) error
+	Update(ctx context.Context, p *Exam, original *ExamFields) error
 	// UpdateSummary applies only when the stored value still equals expectedOld (NULL = empty),
 	// reporting whether it wrote. Callers retry on false (concurrent append) instead of clobbering
 	// a newer summary (lost update).

@@ -85,6 +85,7 @@ type UploadExamReq struct {
 
 // UpdateExamReq is the input for updating exam metadata (whole-record PUT: nil clears the field).
 type UpdateExamReq struct {
+	Original      *domain.ExamFields
 	Title         *string
 	SubjectID     *int64
 	Grade         *int
@@ -378,7 +379,7 @@ func (s *ExamService) Update(ctx context.Context, id int64, req UpdateExamReq) (
 	existing.ExamDate = examDate
 	existing.KidID = req.KidID
 
-	if err := s.repo.Update(ctx, existing); err != nil {
+	if err := s.repo.Update(ctx, existing, req.Original); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil, domain.ErrNotFound
 		}
