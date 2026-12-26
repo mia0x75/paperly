@@ -192,6 +192,16 @@ func TestHealthLastBackupStaleAndNever(t *testing.T) {
 	require.Equal(t, "从未备份", c.Value)
 }
 
+func TestHealthLastBackupFutureIsInvalid(t *testing.T) {
+	svc, _, met, _, _ := newHealthy(t)
+	met.latest[domain.MetricBackupLastAt] = testNow.Add(30 * 24 * time.Hour) // 720h ahead
+	c := find(svc.Check(context.Background()), "last_backup")
+	require.Equal(t, StatusWarn, c.Status, "future timestamp must warn, never report healthy")
+	require.Contains(t, c.Detail, "晚于当前时间")
+	require.Contains(t, c.Detail, "720h")
+	require.NotContains(t, c.Detail, "距今")
+}
+
 func TestHealthMaintenanceCursorErrors(t *testing.T) {
 	svc, _, _, cur, _ := newHealthy(t)
 	cur.c.LastStatus = domain.CursorStatusFailed

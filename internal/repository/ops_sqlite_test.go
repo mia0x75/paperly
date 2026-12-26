@@ -218,6 +218,34 @@ func TestSystemMetricRepoIncSetMaxLatest(t *testing.T) {
 	require.False(t, found)
 }
 
+func TestSystemMetricRepoLatestAtIgnoresFutureRows(t *testing.T) {
+	ctx := context.Background()
+	db := openTestDB(t)
+	repo := NewSystemMetricRepoSQLite(db)
+
+	now := time.Now()
+	past := now.Add(-2 * time.Hour)
+	future := now.AddDate(0, 0, 30)
+	_, err := db.Write().ExecContext(ctx, `
+INSERT INTO metrics (metric_name, metric_date, count, is_gauge, updated_at)
+VALUES (?, ?, 1, 0, ?), (?, ?, 1, 0, ?)`,
+		domain.MetricBackupLastAt, past.Format("2006-01-02"), past.Format("2006-01-02 15:04:05"),
+		domain.MetricBackupLastAt, future.Format("2006-01-02"), future.Format("2006-01-02 15:04:05"))
+	require.NoError(t, err)
+
+	ts, found, err := repo.LatestAt(ctx, domain.MetricBackupLastAt)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.WithinDuration(t, past, ts, time.Second, "future rows must not mask the latest real backup")
+
+	_, err = db.Write().ExecContext(ctx, `DELETE FROM metrics WHERE metric_name = ? AND updated_at < ?`,
+		domain.MetricBackupLastAt, now.Format("2006-01-02 15:04:05"))
+	require.NoError(t, err)
+	_, found, err = repo.LatestAt(ctx, domain.MetricBackupLastAt)
+	require.NoError(t, err)
+	require.False(t, found, "a future-only row is invalid and reports no valid backup")
+}
+
 func TestSystemMetricRepoDeleteOlderThan(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDB(t)

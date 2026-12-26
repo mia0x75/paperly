@@ -65,11 +65,14 @@ SET count = excluded.count, updated_at = excluded.updated_at`, name, value)
 	return nil
 }
 
-// Reads updated_at (not metric_date) to preserve minute-level precision.
+// Reads updated_at (not metric_date) to preserve minute-level precision. Rows
+// timestamped after the local clock are ignored as invalid (e.g. a stale row
+// written before the clock was corrected) so they cannot mask real backups.
 func (r *SystemMetricRepoSQLite) LatestAt(ctx context.Context, name string) (time.Time, bool, error) {
 	var ts sql.NullString
 	err := r.readExt().QueryRowContext(ctx, `
-SELECT MAX(updated_at) FROM metrics WHERE metric_name = ?`, name).Scan(&ts)
+SELECT MAX(updated_at) FROM metrics
+WHERE metric_name = ? AND updated_at <= datetime('now','localtime')`, name).Scan(&ts)
 	if err != nil {
 		return time.Time{}, false, fmt.Errorf("latest system metric %s: %w", name, err)
 	}

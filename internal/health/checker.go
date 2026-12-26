@@ -180,6 +180,9 @@ func (s *Service) checkLastBackup(ctx context.Context) Check {
 	}
 	value := ts.Local().Format("2006-01-02 15:04")
 	age := s.nowFn().Sub(ts)
+	if age < 0 {
+		return warn(key, title, value, fmt.Sprintf("备份时间晚于当前时间 %s，请检查系统时钟或备份记录", (-age).Round(time.Hour)))
+	}
 	if age > WarnBackupAgeHours*time.Hour {
 		return warn(key, title, value, fmt.Sprintf("距上次备份已 %s，超过 %d 小时周期", age.Round(time.Hour), WarnBackupAgeHours))
 	}
