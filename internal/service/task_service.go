@@ -91,8 +91,12 @@ func (s *TaskService) Retry(ctx context.Context, id int64) (*domain.Task, error)
 	if t.RetryCount >= domain.TaskMaxRetryCount {
 		return nil, fmt.Errorf("%w: retry count reached the limit of %d", domain.ErrInvalidInput, domain.TaskMaxRetryCount)
 	}
-	if _, err := s.repo.Retry(ctx, id); err != nil {
+	n, err := s.repo.Retry(ctx, id)
+	if err != nil {
 		return nil, fmt.Errorf("retry task: %w", err)
+	}
+	if n != 1 {
+		return nil, fmt.Errorf("%w: task no longer retryable", domain.ErrInvalidInput)
 	}
 	return s.repo.GetByID(ctx, id)
 }

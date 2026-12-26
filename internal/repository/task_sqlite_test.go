@@ -377,6 +377,24 @@ type countingNotifier struct{ n int }
 
 func (c *countingNotifier) Notify() { c.n++ }
 
+func TestRetryLimitAndWake(t *testing.T) {
+	ctx, r := t.Context(), NewTaskRepoSQLite(openTestDB(t))
+	for _, count := range []int{domain.TaskMaxRetryCount - 1, domain.TaskMaxRetryCount} {
+		id, err := r.WithNotifier(nil).Insert(ctx, &domain.Task{Kind: domain.TaskKindBackup, Status: domain.TaskStatusFailed, RetryCount: count, Detail: `{}`})
+		require.NoError(t, err)
+		wake := &countingNotifier{}
+		n, err := r.WithNotifier(wake).Retry(ctx, id)
+		require.NoError(t, err)
+		want := domain.TaskMaxRetryCount - count
+		if n != int64(want) || wake.n != want {
+			t.Errorf("count=%d updated=%d wakes=%d want=%d", count, n, wake.n, want)
+		}
+		task, err := r.GetByID(ctx, id)
+		require.NoError(t, err)
+		require.Equal(t, domain.TaskMaxRetryCount, task.RetryCount)
+	}
+}
+
 // TestTaskRepoInsertNotifies: a successful Insert wakes the Worker exactly once.
 func TestTaskRepoInsertNotifies(t *testing.T) {
 	ctx := context.Background()

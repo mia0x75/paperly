@@ -124,12 +124,17 @@ SET status      = ?,
     last_error  = NULL,
     started_at  = NULL,
     finished_at = NULL
-WHERE id = ? AND status = ?`,
-		domain.TaskStatusPending, id, domain.TaskStatusFailed)
+WHERE id = ? AND status = ? AND retry_count < ?`,
+		domain.TaskStatusPending, id, domain.TaskStatusFailed, domain.TaskMaxRetryCount)
 	if err != nil {
 		return 0, fmt.Errorf("retry task %d: %w", id, err)
 	}
-	return res.RowsAffected()
+	n, err := res.RowsAffected()
+	// Outside an explicit transaction Exec has committed. Tx owners must notify after commit.
+	if err == nil && n == 1 && r.tx == nil && r.notifier != nil {
+		r.notifier.Notify()
+	}
+	return n, err
 }
 
 // IN allowlist (done, skipped) rather than NOT IN (pending, running) so future states are
