@@ -205,6 +205,44 @@ func replacementTask(t *testing.T) *domain.Task {
 	})
 }
 
+func TestReplacementVerifiesStagedBeforeDeletingOriginal(t *testing.T) {
+	for _, scene := range []string{"missing", "damaged", "same content"} {
+		t.Run(scene, func(t *testing.T) {
+			deps, dir, _ := reorderDeps(t)
+			body := "A"
+			if scene == "same content" {
+				body = "NEW"
+			}
+			paths := seedReorderFS(t, dir, 14, body)
+			makeTaskDir(t, dir, "assets/tmp/retry")
+			if scene == "damaged" {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "assets/tmp/retry/new_0.webp"), []byte("BROKEN"), 0o640))
+			}
+			if scene == "same content" {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "assets/tmp/retry/unrelated"), []byte("x"), 0o640))
+			}
+			require.Error(t, handleReorderPages(t.Context(), deps, replacementTask(t)))
+			data, err := os.ReadFile(paths[0])
+			require.NoError(t, err)
+			require.Equal(t, body, string(data))
+		})
+	}
+}
+
+func TestReplacementRepairsDamagedDestinationFromVerifiedStage(t *testing.T) {
+	deps, dir, _ := reorderDeps(t)
+	final := seedReorderFS(t, dir, 14, "BROKEN")[0]
+	makeTaskDir(t, dir, "assets/tmp/retry")
+	stage := filepath.Join(dir, "assets/tmp/retry")
+	require.NoError(t, os.WriteFile(filepath.Join(stage, "new_0.webp"), []byte("NEW"), 0o640))
+	require.NoError(t, os.WriteFile(filepath.Join(stage, phase2Marker), []byte("1"), 0o640))
+
+	require.NoError(t, handleReorderPages(t.Context(), deps, replacementTask(t)))
+	data, err := os.ReadFile(final)
+	require.NoError(t, err)
+	require.Equal(t, "NEW", string(data))
+}
+
 func TestReplacementSurvivesInsertRetry(t *testing.T) {
 	deps, dir, store := reorderDeps(t)
 	paths := seedReorderFS(t, dir, 14, "A")

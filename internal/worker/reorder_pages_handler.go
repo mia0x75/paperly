@@ -115,6 +115,27 @@ func handleReorderPages(ctx context.Context, deps Deps, task *domain.Task) error
 			return fmt.Errorf("phase marker is not a regular file: %s", markerPath)
 		}
 
+		// Verify every staged replacement before deleting any original, and accept an
+		// already-landed final only when its hash is correct. A damaged final can be
+		// repaired from a verified staged copy below.
+		for _, nf := range p.newFiles {
+			want := nf.sha256
+			// Before the marker, the final path may still be the old page file
+			// (even with identical bytes), so only a completed landing may skip staging.
+			if markerPresent && fileExists(nf.absFinal) && verifyReorderedFile(nf.absFinal, want) == nil {
+				continue
+			}
+			if !fileExists(nf.absTemp) {
+				if fileExists(nf.absFinal) {
+					return fmt.Errorf("new page destination is damaged and staging file is missing: %s", nf.relTemp)
+				}
+				return fmt.Errorf("new page staging file missing: %s", nf.relTemp)
+			}
+			if err := verifyReorderedFile(nf.absTemp, want); err != nil {
+				return fmt.Errorf("staged replacement is invalid: %w", err)
+			}
+		}
+
 		// Phase 1: delete deleted-page files. Doing this later would make phase 3/4's
 		// "final name already exists" check mistake someone else's content for our own.
 		// After staging, an old path may already hold its replacement.
@@ -172,8 +193,18 @@ func handleReorderPages(ctx context.Context, deps Deps, task *domain.Task) error
 		// Phase 3: new page staging file → final name (surviving pages' old files are all freed
 		// by now, so "final name already exists" can only mean this page was placed last round).
 		for _, nf := range p.newFiles {
+			if fileExists(nf.absFinal) && verifyReorderedFile(nf.absFinal, nf.sha256) == nil {
+				continue // already placed correctly last round
+			}
+			// Preflight verified the staged copy before any original was deleted. A
+			// damaged destination is replaced only from that verified copy.
+			if err := verifyReorderedFile(nf.absTemp, nf.sha256); err != nil {
+				return fmt.Errorf("staged replacement unavailable: %w", err)
+			}
 			if fileExists(nf.absFinal) {
-				continue // already in place last round
+				if err := os.Remove(nf.absFinal); err != nil {
+					return fmt.Errorf("remove damaged destination %s: %w", nf.relTemp, err)
+				}
 			}
 			if err := os.Rename(nf.absTemp, nf.absFinal); err != nil {
 				if os.IsNotExist(err) {
@@ -307,6 +338,7 @@ type reorderNewFile struct {
 	absTemp  string
 	absFinal string
 	newIndex int
+	sha256   string
 }
 
 // Validated execution plan.
@@ -448,6 +480,7 @@ func parseReorderPagesDetail(deps Deps, raw string) (*reorderPlan, error) {
 			absTemp:  filepath.Join(deps.DataDir, filepath.FromSlash(relTemp)),
 			absFinal: storage.PagePath(deps.DataDir, d.ExamID, idx, "webp"),
 			newIndex: idx,
+			sha256:   tf.SHA256,
 		})
 	}
 	return plan, nil
