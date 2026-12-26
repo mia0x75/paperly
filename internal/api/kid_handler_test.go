@@ -63,11 +63,9 @@ func (r *apiTestRepo) Update(_ context.Context, s *domain.Kid) error {
 	if s.ExpectedGrade != nil && cur.Grade != *s.ExpectedGrade {
 		return domain.ErrGradeChanged
 	}
-	// Mirror the real repo's full-row mutable update (name/grade/gender/avatar/track).
 	cur.Name = s.Name
 	cur.Grade = s.Grade
 	cur.Gender = s.Gender
-	cur.Avatar = s.Avatar
 	cur.Track = s.Track
 	return nil
 }

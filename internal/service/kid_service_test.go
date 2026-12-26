@@ -68,7 +68,7 @@ func (m *memKidRepo) Update(_ context.Context, s *domain.Kid) error {
 	if !ok {
 		return domain.ErrNotFound
 	}
-	cur.Name, cur.Grade, cur.Gender, cur.Avatar = s.Name, s.Grade, s.Gender, s.Avatar
+	cur.Name, cur.Grade, cur.Gender = s.Name, s.Grade, s.Gender
 	return nil
 }
 

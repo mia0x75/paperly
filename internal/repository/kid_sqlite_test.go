@@ -189,7 +189,10 @@ func TestKidRepoUpdate(t *testing.T) {
 	db := openTestDB(t)
 	repo := NewKidRepoSQLite(db)
 
-	id, err := repo.Insert(ctx, newTestKid("旧名", "dddddddd"))
+	kid := newTestKid("旧名", "dddddddd")
+	avatar := "kid.png"
+	kid.Avatar = &avatar
+	id, err := repo.Insert(ctx, kid)
 	require.NoError(t, err)
 
 	err = repo.Update(ctx, &domain.Kid{
@@ -204,6 +207,7 @@ func TestKidRepoUpdate(t *testing.T) {
 	got, err := repo.GetByID(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, "新名", got.Name)
+	require.Equal(t, kid.Avatar, got.Avatar, "更新资料应保留头像")
 	require.Equal(t, 8, got.Grade)
 	require.Equal(t, domain.KidGenderFemale, *got.Gender)
 	require.Equal(t, domain.KidTrackScience, got.Track, "track 应随 Update 写回")

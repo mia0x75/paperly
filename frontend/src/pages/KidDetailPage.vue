@@ -147,8 +147,7 @@ import { useKidStore } from "../stores/kid";
  * KidDetailPage: student detail (`/kids/:id`) — view + edit + set current +
  * reset access code/PIN + delete.
  *
- * PUT is a full-row overwrite (nil clears): always submit all fields. kids only has
- * name/grade/gender/avatar — no student-number/class/birthday/tag anywhere here.
+ * PUT replaces name/grade/gender/track and leaves the avatar untouched.
  * access_code/pin_hash aren't in the detail DTO: current values never display; a
  * reset shows the new code once, PIN reset answers with a single message.
  */

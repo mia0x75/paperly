@@ -144,7 +144,7 @@ func (m *memAuthKidRepo) Update(_ context.Context, k *domain.Kid) error {
 	if !ok {
 		return domain.ErrNotFound
 	}
-	cur.Name, cur.Grade, cur.Gender, cur.Avatar = k.Name, k.Grade, k.Gender, k.Avatar
+	cur.Name, cur.Grade, cur.Gender = k.Name, k.Grade, k.Gender
 	return nil
 }
 

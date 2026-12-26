@@ -110,7 +110,7 @@ func (r *KidRepoSQLite) AdvanceGrade(ctx context.Context, id int64, enrolled, fr
 	return affectedOrNotFound(res, "kid")
 }
 
-// Update writes the kid's mutable fields (name/grade/gender/avatar) and bumps
+// Update writes the kid's mutable fields (name/grade/gender/track) and bumps
 // updated_at via the write pool. access_code/pin_hash have dedicated paths of their own.
 func (r *KidRepoSQLite) Update(ctx context.Context, s *domain.Kid) error {
 	row := *s
@@ -118,7 +118,7 @@ func (r *KidRepoSQLite) Update(ctx context.Context, s *domain.Kid) error {
 	res, err := r.writeExt().NamedExecContext(ctx, `
 UPDATE kids SET
 	grade_year = CASE WHEN grade <> :grade THEN :grade_year ELSE grade_year END,
-	name = :name, grade = :grade, gender = :gender, avatar = :avatar, track = :track,
+	name = :name, grade = :grade, gender = :gender, track = :track,
 	updated_at = CURRENT_TIMESTAMP
 WHERE id = :id AND (:expected_grade IS NULL OR grade = :expected_grade)`, row)
 	if err != nil {
