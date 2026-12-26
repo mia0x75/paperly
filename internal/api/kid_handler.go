@@ -38,11 +38,12 @@ type createKidRequest struct {
 // updateKidRequest is the request body for PUT /api/kids/:id.
 // SubjectIDs opts into the atomic profile+whitelist path (see createKidRequest).
 type updateKidRequest struct {
-	Name       string   `json:"name"`
-	Grade      int      `json:"grade"`
-	Gender     *int     `json:"gender"`
-	Track      int      `json:"track"` // 0 undecided / 1 arts / 2 science
-	SubjectIDs *[]int64 `json:"subject_ids"`
+	ExpectedGrade *int     `json:"expected_grade"`
+	Name          string   `json:"name"`
+	Grade         int      `json:"grade"`
+	Gender        *int     `json:"gender"`
+	Track         int      `json:"track"` // 0 undecided / 1 arts / 2 science
+	SubjectIDs    *[]int64 `json:"subject_ids"`
 }
 
 func (h *KidHandler) RegisterRoutes(g *echo.Group) {
@@ -145,10 +146,11 @@ func (h *KidHandler) Update(c *echo.Context) error {
 	}
 
 	base := service.UpdateKidReq{
-		Name:   req.Name,
-		Grade:  req.Grade,
-		Gender: req.Gender,
-		Track:  req.Track,
+		ExpectedGrade: req.ExpectedGrade,
+		Name:          req.Name,
+		Grade:         req.Grade,
+		Gender:        req.Gender,
+		Track:         req.Track,
 	}
 
 	// subject_ids present opts into the atomic profile+whitelist path (see Create).
@@ -259,6 +261,8 @@ func parseNamedIDParam(c *echo.Context, name string) (int64, error) {
 
 func mapError(c *echo.Context, err error, fallbackMsg string) error {
 	switch {
+	case errors.Is(err, domain.ErrGradeChanged):
+		return fail(c, CodeConflict, "学生年级已变更，请刷新后重新编辑", "")
 	case errors.Is(err, domain.ErrNotFound):
 		return fail(c, CodeNotFound, "kid not found", err.Error())
 	case errors.Is(err, domain.ErrInvalidInput):

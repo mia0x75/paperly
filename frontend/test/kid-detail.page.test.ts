@@ -99,6 +99,7 @@ const suite: TestSuite = {
       const body = jsonBody(r, "PUT", "/api/kids/7");
       assertEqual(body.name, "小明", "name");
       assertEqual(body.grade, 10, "grade 必须是 INTEGER 10");
+      assertEqual(body.expected_grade, 10, "提交加载时的年级");
       assertEqual(body.track, 2, "保存基本资料应保留理科分科");
       assertEqual(typeof body.grade, "number", "grade 类型");
       assertEqual(body.gender, 1, "gender");

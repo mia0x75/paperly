@@ -120,11 +120,18 @@ UPDATE kids SET
 	grade_year = CASE WHEN grade <> :grade THEN :grade_year ELSE grade_year END,
 	name = :name, grade = :grade, gender = :gender, avatar = :avatar, track = :track,
 	updated_at = CURRENT_TIMESTAMP
-WHERE id = :id`, row)
+WHERE id = :id AND (:expected_grade IS NULL OR grade = :expected_grade)`, row)
 	if err != nil {
 		return fmt.Errorf("update kid: %w", err)
 	}
-	return affectedOrNotFound(res, "kid")
+	err = affectedOrNotFound(res, "kid")
+	if row.ExpectedGrade != nil && errors.Is(err, domain.ErrNotFound) {
+		if _, err := r.GetByID(ctx, row.ID); err != nil {
+			return err
+		}
+		return domain.ErrGradeChanged
+	}
+	return err
 }
 
 // SoftDelete only deletes active kids, even if graduation raced the service check.

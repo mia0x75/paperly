@@ -45,6 +45,7 @@ var (
 	ErrNotFound = errors.New("not found")
 	// ErrInvalidInput: invalid input (empty name, malformed PIN, ...).
 	ErrInvalidInput = errors.New("invalid input")
+	ErrGradeChanged = errors.New("kid grade changed")
 	// ErrAccessCodeCollision: access_code still collides after the max retries.
 	ErrAccessCodeCollision = errors.New("access_code collision after max retries")
 	// ErrDuplicateName: the kid name is taken (table-wide unique, including deleted/graduated).
@@ -69,6 +70,8 @@ type Kid struct {
 	Track      int       `db:"track"` // 0 undecided / 1 arts / 2 science (see KidTrack* consts)
 	CreatedAt  time.Time `db:"created_at"`
 	UpdatedAt  time.Time `db:"updated_at"`
+
+	ExpectedGrade *int `db:"expected_grade" json:"-"` // Optional precondition for profile updates.
 }
 
 // ListKidsFilter is the kid-list filter.

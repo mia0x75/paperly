@@ -291,6 +291,7 @@ async function onSubmitEdit(payload: {
     await kidApi.update(editingID.value, {
       name: payload.name,
       grade: payload.grade,
+      expected_grade: editing.value?.grade,
       // <0 means unset: omit it, or the DB CHECK rejects it.
       gender: payload.gender < 0 ? undefined : payload.gender,
       track: payload.track,

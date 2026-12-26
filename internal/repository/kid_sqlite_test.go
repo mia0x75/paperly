@@ -45,9 +45,12 @@ func TestGradeYearProfileChanges(t *testing.T) {
 	check(year)
 	_, err = db.Write().ExecContext(ctx, `UPDATE kids SET grade_year=? WHERE id=?`, year-1, id)
 	require.NoError(t, err)
+	k.ExpectedGrade = intPtr(9)
 	k.Grade = 8
 	require.NoError(t, r.Update(ctx, k))
 	check(year)
+	k.ID = -1
+	require.ErrorIs(t, r.Update(ctx, k), domain.ErrNotFound)
 }
 
 func TestAdvanceGradePreservesProfile(t *testing.T) {
@@ -58,6 +61,8 @@ func TestAdvanceGradePreservesProfile(t *testing.T) {
 	year := domain.CurrentSchoolYear(time.Now())
 	require.ErrorIs(t, r.AdvanceGrade(ctx, id, 9, year-1, 10, year), domain.ErrNotFound)
 	require.NoError(t, r.AdvanceGrade(ctx, id, 9, year, 10, year+1))
+	stale := &domain.Kid{ID: id, Name: "旧名字", Grade: 9, ExpectedGrade: intPtr(9)}
+	require.ErrorIs(t, r.Update(ctx, stale), domain.ErrGradeChanged)
 	require.ErrorIs(t, r.AdvanceGrade(ctx, id, 9, year+1, 13, year+5), domain.ErrNotFound)
 	k, err := r.GetByID(ctx, id)
 	require.NoError(t, err)

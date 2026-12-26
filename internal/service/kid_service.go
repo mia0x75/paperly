@@ -45,10 +45,11 @@ type CreateKidResponse struct {
 }
 
 type UpdateKidReq struct {
-	Name   string
-	Grade  int
-	Gender *int // optional: 1=male / 0=female / nil=unset
-	Track  int  // 0 undecided / 1 arts / 2 science (see domain.KidTrack*)
+	ExpectedGrade *int
+	Name          string
+	Grade         int
+	Gender        *int // optional: 1=male / 0=female / nil=unset
+	Track         int  // 0 undecided / 1 arts / 2 science (see domain.KidTrack*)
 }
 
 // Create creates a student: validate input → generate a unique access_code → hash
@@ -274,11 +275,12 @@ func (s *KidService) buildUpdatedKid(ctx context.Context, id int64, req UpdateKi
 		return nil, err
 	}
 	return &domain.Kid{
-		ID:     id,
-		Name:   name,
-		Grade:  req.Grade,
-		Gender: req.Gender,
-		Track:  req.Track,
+		ExpectedGrade: req.ExpectedGrade,
+		ID:            id,
+		Name:          name,
+		Grade:         req.Grade,
+		Gender:        req.Gender,
+		Track:         req.Track,
 	}, nil
 }
 

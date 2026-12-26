@@ -121,6 +121,26 @@ func TestAPICreateKidWithSubjectsAddsMandatory(t *testing.T) {
 	require.ElementsMatch(t, []int64{1, 2}, kidSub.store[id], "必修科目由服务端补全")
 }
 
+func TestAPIUpdateKidAfterPromotion(t *testing.T) {
+	e, repo, subs := newSubjectServer()
+	status, _ := doJSON(t, e, http.MethodPost, "/api/kids", `{"name":"小明","grade":9,"subject_ids":[1,2,3]}`)
+	require.Equal(t, http.StatusOK, status)
+	repo.byID[1].Grade = 10
+	for _, body := range []string{
+		`{"name":"新","grade":9,"expected_grade":9}`,
+		`{"name":"新","grade":9,"expected_grade":9,"subject_ids":[1,2]}`,
+	} {
+		status, _ = doJSON(t, e, http.MethodPut, "/api/kids/1", body)
+		require.Equal(t, http.StatusConflict, status)
+		require.Equal(t, 10, repo.byID[1].Grade)
+		require.Equal(t, "小明", repo.byID[1].Name)
+		require.ElementsMatch(t, []int64{1, 2, 3}, subs.store[1])
+	}
+	status, _ = doJSON(t, e, http.MethodPut, "/api/kids/1", `{"name":"新","grade":9,"expected_grade":10}`)
+	require.Equal(t, http.StatusOK, status)
+	require.Equal(t, 9, repo.byID[1].Grade)
+}
+
 func TestAPIUpdateKidWithSubjects(t *testing.T) {
 	e, _, kidSub := newSubjectServer()
 

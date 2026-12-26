@@ -245,6 +245,7 @@ async function save(): Promise<void> {
       name,
       track: kid.value.track,
       grade: form.grade,
+      expected_grade: kid.value.grade,
       gender: form.gender < 0 ? undefined : form.gender,
     });
     await load();

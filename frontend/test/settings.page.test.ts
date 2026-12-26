@@ -653,6 +653,7 @@ const suite: TestSuite = {
             id: 10, name: "小高", grade: 10, gender: 1, avatar: null,
             status: 1, track: 2, created_at: "", updated_at: "",
           },
+          "PUT /api/kids/10": {},
           "GET /api/subjects": FORM_SUBJECTS,
           "GET /api/kids": [
             { id: 10, name: "小高", grade: 10, status: 1 },
@@ -730,6 +731,12 @@ const suite: TestSuite = {
         true,
         "重算后必修课保持勾选",
       );
+      dialog.querySelectorAll("button").forEach((b) => {
+        if (b.textContent?.trim() === "保存") b.click();
+      });
+      await flush();
+      const put = r.calls.find((c) => c.method === "PUT" && c.url.endsWith("/api/kids/10"));
+      assertEqual(JSON.parse(put?.body ?? "{}").expected_grade, 10, "提交编辑前的年级");
     }],
 
     ["图片压缩页渲染五档并回显当前档位", async () => {
