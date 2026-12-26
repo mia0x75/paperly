@@ -232,6 +232,20 @@ func TestServiceRunFailureIncrementsFail(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, repo.incs, metrics.MetricMaintenanceFail)
 	require.NotContains(t, repo.incs, metrics.MetricMaintenanceSuccess)
+	require.Len(t, tasks.inserted, 1, "task cleanup failure must not block backup")
+	require.Equal(t, domain.TaskKindBackup, tasks.inserted[0].Kind)
+}
+
+func TestServiceRunBackupIndependentOfCleanup(t *testing.T) {
+	svc, repo, tasks, _ := newService(time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC))
+	repo.err = errors.New("cleanup failed")
+
+	err := svc.Run(context.Background())
+	require.ErrorContains(t, err, "cleanup failed")
+	require.Len(t, tasks.inserted, 1)
+	require.Equal(t, domain.TaskKindBackup, tasks.inserted[0].Kind)
+	require.ErrorContains(t, svc.Run(context.Background()), "cleanup failed")
+	require.Len(t, tasks.inserted, 1, "backup retry still deduplicates by day")
 }
 
 // TestServiceRunOptimizes: a successful pass runs PRAGMA optimize exactly once.

@@ -131,13 +131,20 @@ func (s *Service) Run(ctx context.Context) error {
 		}
 	}
 
+	var failures error
 	if err := s.cleanup(ctx); err != nil {
-		s.incOK(ctx, metrics.MetricMaintenanceFail)
-		return err
+		failures = errors.Join(failures, err)
 	}
 	if err := s.taskHousekeeping(ctx); err != nil {
+		failures = errors.Join(failures, err)
+	}
+	// Backup is scheduled independently so cleanup failures cannot starve it.
+	if err := s.enqueueBackup(ctx); err != nil {
+		failures = errors.Join(failures, err)
+	}
+	if failures != nil {
 		s.incOK(ctx, metrics.MetricMaintenanceFail)
-		return err
+		return failures
 	}
 	s.optimize(ctx)
 	s.incOK(ctx, metrics.MetricMaintenanceSuccess)
@@ -145,7 +152,7 @@ func (s *Service) Run(ctx context.Context) error {
 }
 
 // taskHousekeeping is the daily housekeeping of the tasks queue: clean tasks
-// finished 30 days ago, catch up school years and schedule the daily backup.
+// finished 30 days ago and catch up school years.
 func (s *Service) taskHousekeeping(ctx context.Context) error {
 	n, err := s.tasks.ClearOlderThan(ctx, maintainTaskRetentionDays)
 	if err != nil {
@@ -154,7 +161,7 @@ func (s *Service) taskHousekeeping(ctx context.Context) error {
 	if n > 0 {
 		s.log.Info("expired tasks cleaned", "rows", n, "keep_days", maintainTaskRetentionDays)
 	}
-	return errors.Join(s.enqueueGradeAdvance(ctx), s.enqueueBackup(ctx))
+	return s.enqueueGradeAdvance(ctx)
 }
 
 // Failed maintenance passes can retry on the same local day.
