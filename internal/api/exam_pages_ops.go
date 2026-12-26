@@ -24,12 +24,6 @@ import (
 // moves are done asynchronously by the kind=5 task, and the frontend then polls the
 // detail page.
 func (h *ExamHandler) PagesOps(c *echo.Context) error {
-	if err := h.acquireUploadSlot(c); err != nil {
-		return err
-	}
-	if h.gate != nil {
-		defer h.gate.Release()
-	}
 	id, err := parseIDParam(c)
 	if err != nil {
 		return fail(c, CodeValidation, "invalid exam id", err.Error())

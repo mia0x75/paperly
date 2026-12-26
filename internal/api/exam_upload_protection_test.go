@@ -2,16 +2,16 @@ package api
 
 import (
 	"bytes"
-	"errors"
 	"image"
 	"image/color"
 	"image/png"
 	"net/http"
 	"testing"
-	"time"
 
+	"github.com/labstack/echo/v5"
 	"github.com/stretchr/testify/require"
 
+	"paperly/internal/service"
 	"paperly/internal/system"
 )
 
@@ -45,36 +45,24 @@ func TestAPIAllowsWithinLimitImage(t *testing.T) {
 	require.Equal(t, http.StatusOK, status)
 }
 
-// TestAPIBusyQueueReturns429 asserts that when the upload queue is full the
-// next request gets 429, not an unbounded block. The handler acquires the gate
-// synchronously, so saturation is exercised at the gate level (the same
-// ErrBusy the handler maps to 429).
 func TestAPIBusyQueueReturns429(t *testing.T) {
-	gate := system.NewGate(system.GateConfig{SemSize: 1, QueueLen: 1})
-	if err := gate.Acquire(); err != nil {
-		t.Fatalf("first acquire: %v", err)
+	for _, path := range []string{"/api/exams/upload", "/api/exams/1/pages/ops"} {
+		t.Run(path, func(t *testing.T) {
+			gate := system.NewGate(system.GateConfig{SemSize: 1})
+			e := echo.New()
+			exams, pages := newFakePaperRepo(), newFakePageRepo()
+			svc := service.NewExamService(exams, pages, t.TempDir(), nil).WithTxManager(fakeTxManager{})
+			NewExamHandler(svc, gate, nil).RegisterRoutes(e.Group("/api"))
+			status, _ := uploadMultipart(t, e, "/api/exams/upload", "a.png", pngDoc("a"), nil)
+			require.Equal(t, http.StatusOK, status)
+			require.NoError(t, gate.Acquire())
+			status, resp := uploadMultipart(t, e, path, "b.png", pngDoc("b"), map[string]string{"operations": `{"final_order":[1,"new_0"]}`})
+			require.Equal(t, http.StatusTooManyRequests, status)
+			require.Len(t, exams.byID, 1)
+			require.Empty(t, pages.enqueued)
+			require.Equal(t, float64(CodeTooManyRequests), resp["code"])
+			require.ErrorIs(t, gate.Acquire(), system.ErrBusy)
+			gate.Release()
+		})
 	}
-	queued := make(chan error, 1)
-	go func() {
-		queued <- gate.Acquire()
-	}()
-	select {
-	case <-time.After(50 * time.Millisecond):
-		// Expected: queued and blocked.
-	case err := <-queued:
-		t.Fatalf("queued acquire completed unexpectedly: %v", err)
-	}
-	if err := gate.Acquire(); !errors.Is(err, system.ErrBusy) {
-		t.Fatalf("expected ErrBusy when queue full, got %v", err)
-	}
-	gate.Release()
-	select {
-	case err := <-queued:
-		if err != nil {
-			t.Fatalf("queued acquire after release: %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("queued acquire did not complete")
-	}
-	gate.Release()
 }

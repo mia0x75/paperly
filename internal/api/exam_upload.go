@@ -32,31 +32,25 @@ import (
 // to storage.WebPMaxEdge). The handler never duplicates the service's limits.
 const maxImageLongEdge = 16384
 
-// acquireUploadSlot takes an upload concurrency token, bound to the request
-// context: a disconnected client stops waiting instead of occupying the queue.
-// A full queue reports 429 (retry later); a cancelled wait reports 500 with an
-// explicit message (the response likely never reaches the gone client anyway).
-func (h *ExamHandler) acquireUploadSlot(c *echo.Context) error {
+// Keep response writes terminal: a successfully written rejection returns nil.
+func (h *ExamHandler) withUploadSlot(next echo.HandlerFunc) echo.HandlerFunc {
 	if h.gate == nil {
-		return nil
+		return next
 	}
-	if err := h.gate.AcquireContext(c.Request().Context()); err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return fail(c, CodeInternal, "upload cancelled", err.Error())
+	return func(c *echo.Context) error {
+		if err := h.gate.AcquireContext(c.Request().Context()); err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return fail(c, CodeInternal, "upload cancelled", err.Error())
+			}
+			return failTooMany(c, "system busy, retry later")
 		}
-		return failTooMany(c, "system busy, retry later")
+		defer h.gate.Release()
+		return next(c)
 	}
-	return nil
 }
 
 // Upload handles POST /api/exams/upload (multipart: N file fields + metadata).
 func (h *ExamHandler) Upload(c *echo.Context) error {
-	if err := h.acquireUploadSlot(c); err != nil {
-		return err
-	}
-	if h.gate != nil {
-		defer h.gate.Release()
-	}
 	form, err := c.MultipartForm()
 	if err != nil {
 		return fail(c, CodeInvalidBody, "invalid multipart form", err.Error())

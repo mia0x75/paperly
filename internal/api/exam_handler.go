@@ -34,7 +34,7 @@ func NewExamHandler(svc *service.ExamService, gate *system.Gate, auth *service.A
 }
 
 func (h *ExamHandler) RegisterRoutes(g *echo.Group) {
-	g.POST("/exams/upload", h.Upload)
+	g.POST("/exams/upload", h.Upload, h.withUploadSlot)
 	g.GET("/exams", h.List)
 	g.GET("/exams/:id", h.Get)
 	g.PUT("/exams/:id", h.Update)
@@ -45,7 +45,7 @@ func (h *ExamHandler) RegisterRoutes(g *echo.Group) {
 	// Page-level ops (delete + add + reorder, one kind=5 task per request). Subpaths
 	// must be registered under the same method tree as /exams/:id, keeping them
 	// param/static siblings with /exams/upload.
-	g.POST("/exams/:id/pages/ops", h.PagesOps)
+	g.POST("/exams/:id/pages/ops", h.PagesOps, h.withUploadSlot)
 	// Page-image preview/download. The path belongs to the pages table, so the route
 	// lives under /pages (not exams/:id/pages).
 	g.GET("/pages/:page_id/file", h.PageFile)
