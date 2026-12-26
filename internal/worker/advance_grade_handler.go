@@ -95,9 +95,9 @@ func handleAdvanceGrade(ctx context.Context, deps Deps, task *domain.Task) error
 	// Grade 7 is junior high entry, where the subject set broadens (biology, geography, physics,
 	// chemistry, history...). Remind the parent to verify the kid's subject whitelist covers them.
 	if rawTarget == 7 {
-		reminder := fmt.Sprintf("%s升到初一，科目会变多。请到孩子设置中确认科目是否完整。", kid.Name)
+		reminder := fmt.Sprintf("%s升到初一，请在学生列表中点击「编辑」，确认学科是否完整。", kid.Name)
 		if _, nerr := deps.Notify.CreateParentNotice(ctx, domain.MessageKindGrade7Reminder,
-			"升入初中提醒", reminder, fmt.Sprintf("/kids/%d", d.KidID)); nerr != nil {
+			"升入初中提醒", reminder, "/kids-auth"); nerr != nil {
 			deps.Log.Warn("grade-7 reminder write failed", "kid_id", d.KidID, "err", nerr)
 		}
 	}
@@ -115,9 +115,9 @@ func handleAdvanceGrade(ctx context.Context, deps Deps, task *domain.Task) error
 	// Grade 10 is senior high, where the arts/science split begins; remind the parent they can set
 	// the kid's track so subject filtering reflects it.
 	if rawTarget == 10 {
-		reminder := fmt.Sprintf("%s升到高一。如需设置文理科，请到孩子设置中设置。", kid.Name)
+		reminder := fmt.Sprintf("%s升到高一，如需设置文理科，请在学生列表中点击「编辑」并展开学科设置。", kid.Name)
 		if _, nerr := deps.Notify.CreateParentNotice(ctx, domain.MessageKindGrade10Reminder,
-			"升入高中提醒", reminder, fmt.Sprintf("/kids/%d", d.KidID)); nerr != nil {
+			"升入高中提醒", reminder, "/kids-auth"); nerr != nil {
 			deps.Log.Warn("grade-10 reminder write failed", "kid_id", d.KidID, "err", nerr)
 		}
 	}

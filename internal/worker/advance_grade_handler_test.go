@@ -82,7 +82,8 @@ func TestAdvanceGradeGrade10Reminder(t *testing.T) {
 	require.Equal(t, domain.MessageKindGradeAdvanced, notifier.calls[0].kind)
 	// rawTarget==10 fires the senior-high arts/science reminder.
 	require.Equal(t, domain.MessageKindGrade10Reminder, notifier.calls[1].kind)
-	require.Equal(t, "/kids/7", notifier.calls[1].link)
+	require.Equal(t, "/kids-auth", notifier.calls[1].link)
+	require.Contains(t, notifier.calls[1].body, "编辑")
 	require.Contains(t, notifier.calls[1].body, "高一")
 	require.Contains(t, notifier.calls[1].body, "文理科")
 }
@@ -123,7 +124,8 @@ func TestAdvanceGradeGrade7Reminder(t *testing.T) {
 	require.Len(t, notifier.calls, 2, "推进成功通知 + 初一科目提醒")
 	require.Equal(t, domain.MessageKindGradeAdvanced, notifier.calls[0].kind)
 	require.Equal(t, domain.MessageKindGrade7Reminder, notifier.calls[1].kind)
-	require.Equal(t, "/kids/7", notifier.calls[1].link)
+	require.Equal(t, "/kids-auth", notifier.calls[1].link)
+	require.Contains(t, notifier.calls[1].body, "编辑")
 	require.Contains(t, notifier.calls[1].body, "初一")
 }
 
