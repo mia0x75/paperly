@@ -150,22 +150,19 @@ func (f *fakeOptimizer) Optimize(context.Context) error {
 }
 
 // newService assembles a Service with minimal dependencies (temp dataDir + fixed clock).
-func newService(now time.Time) (*Service, *fakeMetricsRepo, *fakeTaskStore, *fakeKidRoster) {
+func newService(t *testing.T, now time.Time) (*Service, *fakeMetricsRepo, *fakeTaskStore, *fakeKidRoster) {
 	repo := &fakeMetricsRepo{}
 	tasks := &fakeTaskStore{}
 	kids := &fakeKidRoster{}
 	optimizer := &fakeOptimizer{}
-	dir, err := os.MkdirTemp("", "maintenance-test")
-	if err != nil {
-		panic(err) // test infrastructure only
-	}
+	dir := t.TempDir()
 	svc := NewService(repo, &fakeDBLocator{size: 4096}, tasks, kids, optimizer, dir, discardSlog())
 	svc.WithClock(func() time.Time { return now })
 	return svc, repo, tasks, kids
 }
 
 func TestInvalidAssetsDirectorySkipsGauge(t *testing.T) {
-	svc, repo, _, _ := newService(time.Now())
+	svc, repo, _, _ := newService(t, time.Now())
 	require.NoError(t, os.WriteFile(filepath.Join(svc.dataDir, "assets"), nil, 0600))
 	require.NoError(t, svc.Run(t.Context()))
 	require.NotContains(t, repo.gauges, metrics.MetricAssetsSizeKB)
@@ -173,7 +170,7 @@ func TestInvalidAssetsDirectorySkipsGauge(t *testing.T) {
 }
 
 func TestServiceRunNonSep1NoEnqueue(t *testing.T) {
-	svc, repo, tasks, _ := newService(time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC))
+	svc, repo, tasks, _ := newService(t, time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC))
 
 	err := svc.Run(context.Background())
 	require.NoError(t, err)
@@ -195,7 +192,7 @@ func TestServiceRunNonSep1NoEnqueue(t *testing.T) {
 }
 
 func TestServiceRunSep1EnqueuesGradeAdvance(t *testing.T) {
-	svc, repo, tasks, kids := newService(time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC))
+	svc, repo, tasks, kids := newService(t, time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC))
 	kids.kids = []*domain.Kid{
 		{ID: 7, Grade: 7, GradeYear: 2025, Status: domain.KidStatusActive},
 		{ID: 8, Grade: 12, GradeYear: 2025, Status: domain.KidStatusActive},
@@ -229,7 +226,7 @@ func TestServiceRunSep1EnqueuesGradeAdvance(t *testing.T) {
 }
 
 func TestServiceRunAfterMissedSeptember(t *testing.T) {
-	svc, _, tasks, kids := newService(time.Date(2026, 9, 2, 9, 0, 0, 0, time.UTC))
+	svc, _, tasks, kids := newService(t, time.Date(2026, 9, 2, 9, 0, 0, 0, time.UTC))
 	kids.kids = []*domain.Kid{
 		{ID: 7, Grade: 7, GradeYear: 2024, Status: domain.KidStatusActive},
 		{ID: 8, Grade: 7, GradeYear: 2026, Status: domain.KidStatusActive},
@@ -245,7 +242,7 @@ func TestServiceRunAfterMissedSeptember(t *testing.T) {
 }
 
 func TestServiceRunFailureIncrementsFail(t *testing.T) {
-	svc, repo, tasks, _ := newService(time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC))
+	svc, repo, tasks, _ := newService(t, time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC))
 	tasks.err = errors.New("db unavailable")
 
 	err := svc.Run(context.Background())
@@ -257,7 +254,7 @@ func TestServiceRunFailureIncrementsFail(t *testing.T) {
 }
 
 func TestServiceRunBackupIndependentOfCleanup(t *testing.T) {
-	svc, repo, tasks, _ := newService(time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC))
+	svc, repo, tasks, _ := newService(t, time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC))
 	repo.err = errors.New("cleanup failed")
 
 	err := svc.Run(context.Background())
@@ -270,7 +267,7 @@ func TestServiceRunBackupIndependentOfCleanup(t *testing.T) {
 
 // TestServiceRunOptimizes: a successful pass runs PRAGMA optimize exactly once.
 func TestServiceRunOptimizes(t *testing.T) {
-	svc, _, _, _ := newService(time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC))
+	svc, _, _, _ := newService(t, time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC))
 	opt := svc.optimizer.(*fakeOptimizer)
 
 	require.NoError(t, svc.Run(context.Background()))
@@ -280,7 +277,7 @@ func TestServiceRunOptimizes(t *testing.T) {
 // TestServiceRunOptimizeFailureIsSoft: a PRAGMA optimize failure only logs and
 // must not fail the whole maintenance pass.
 func TestServiceRunOptimizeFailureIsSoft(t *testing.T) {
-	svc, repo, _, _ := newService(time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC))
+	svc, repo, _, _ := newService(t, time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC))
 	svc.optimizer.(*fakeOptimizer).err = errors.New("optimize boom")
 
 	require.NoError(t, svc.Run(context.Background()), "optimize 失败不应让维护整体失败")
@@ -290,7 +287,7 @@ func TestServiceRunOptimizeFailureIsSoft(t *testing.T) {
 // TestEnqueueGradeAdvanceIsResilientPerKid: a single child's enqueue failure does
 // not block the rest.
 func TestEnqueueGradeAdvanceIsResilientPerKid(t *testing.T) {
-	_, _, _, kids := newService(time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC))
+	_, _, _, kids := newService(t, time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC))
 	kids.kids = []*domain.Kid{
 		{ID: 7, Grade: 7, GradeYear: 2025, Status: domain.KidStatusActive},
 		{ID: 8, Grade: 8, GradeYear: 2025, Status: domain.KidStatusActive},
@@ -332,7 +329,7 @@ func (f *flakyInsertStore) Insert(_ context.Context, t *domain.Task) (int64, err
 }
 
 func TestServiceRunCorrectsFutureGraduation(t *testing.T) {
-	svc, _, _, kids := newService(time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC))
+	svc, _, _, kids := newService(t, time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC))
 	future := &domain.Kid{ID: 7, Name: "future", Grade: 12, GradeYear: 2027, Status: domain.KidStatusGraduated}
 	normal := &domain.Kid{ID: 8, Name: "normal", Grade: 12, GradeYear: 2026, Status: domain.KidStatusGraduated}
 	kids.kids = []*domain.Kid{future, normal}
@@ -351,7 +348,7 @@ func TestServiceRunRetriesIndependentEnqueues(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.Local)
-	svc, _, _, kids := newService(now)
+	svc, _, _, kids := newService(t, now)
 	kids.kids = []*domain.Kid{{ID: 7, Grade: 7, GradeYear: 2025, Status: domain.KidStatusActive}}
 	tasks := repository.NewTaskRepoSQLite(db)
 	svc.tasks = tasks
@@ -393,7 +390,7 @@ func TestServiceRunRetriesIndependentEnqueues(t *testing.T) {
 }
 
 func TestServiceRunDoubleRunIsHarmless(t *testing.T) {
-	svc, repo, tasks, kids := newService(time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC))
+	svc, repo, tasks, kids := newService(t, time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC))
 	kids.kids = []*domain.Kid{{ID: 7, Grade: 7, GradeYear: 2025, Status: domain.KidStatusActive}}
 
 	require.NoError(t, svc.Run(context.Background()))

@@ -276,6 +276,9 @@ func uploadMultipartMulti(t *testing.T, e *echo.Echo, target string, files []fil
 	req.Header.Set(echo.HeaderContentType, mw.FormDataContentType())
 	rec := httptest.NewRecorder()
 	e.ServeHTTP(rec, req)
+	if req.MultipartForm != nil {
+		require.NoError(t, req.MultipartForm.RemoveAll())
+	}
 
 	var parsed map[string]any
 	if rec.Body.Len() > 0 {
