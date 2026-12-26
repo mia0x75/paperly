@@ -124,6 +124,22 @@ function dropFiles(doc: Document, files: File[]): void {
 const suite: TestSuite = {
   name: "ExamCreatePage（多图 / 标题 / 下拉 / 上传）",
   cases: [
+    ["创建时允许 50 页，超限整批拒绝并保留原图", async () => {
+      const r = await mountCreate();
+      const files = Array.from({ length: 51 }, (_, i) => makeImageFile(`${i}.png`));
+      dropFiles(r.doc, files);
+      await flush();
+      assertIncludes(r.text, "最多 50 页", "超限提示");
+      assertEqual(r.doc.querySelectorAll("img").length, 0, "不能截断添加");
+      dropFiles(r.doc, files.slice(0, 50));
+      await flush();
+      assertEqual(r.doc.querySelectorAll("img").length, 50, "恰好满额");
+      assertNotIncludes(r.text, "本次未添加", "重新选择成功后清除提示");
+      dropFiles(r.doc, [makeImageFile()]);
+      await flush();
+      assertIncludes(r.text, "本次未添加", "累计超限提示");
+      assertEqual(r.doc.querySelectorAll("img").length, 50, "原图保留");
+    }],
     ["上传期间冻结表单和图片，失败后保留顺序并解锁", async () => {
       const r = await mountCreate();
       setSelectAt(r.doc, 1, "2");

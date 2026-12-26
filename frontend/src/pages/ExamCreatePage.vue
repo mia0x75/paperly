@@ -1,6 +1,6 @@
 <template>
   <div class="flex flex-col gap-6">
-    <p v-if="error" class="border-destructive/50 bg-destructive/10 text-destructive rounded-md border px-3 py-2 text-sm">
+    <p v-if="error" role="alert" class="border-destructive/50 bg-destructive/10 text-destructive rounded-md border px-3 py-2 text-sm">
       {{ error }}
     </p>
 
@@ -191,6 +191,7 @@ import { subjectApi, type Subject } from "../api/subject";
 import { useKidStore } from "../stores/kid";
 import { useKidSessionStore } from "../stores/kidSession";
 import { GRADE_OPTIONS } from "../lib/grade";
+import { MAX_EXAM_PAGES, PAGE_LIMIT_MESSAGE } from "../lib/examPages";
 import { EXAM_TYPE_OPTIONS, genTitle } from "../lib/examTitle";
 import { toDateOnly } from "../lib/date";
 import { KID_STATUS } from "../api/types";
@@ -317,7 +318,7 @@ const canSubmit = computed(
     form.grade > 0 &&
     form.examType > 0 &&
     form.examDate !== "" &&
-    images.value.length > 0,
+    images.value.length > 0 && images.value.length <= MAX_EXAM_PAGES,
 );
 
 // ── Title auto-generation ────────────────────────────────────
@@ -380,6 +381,10 @@ function addFiles(files: File[]): void {
   if (uploading.value) return;
   error.value = "";
   duplicateId.value = null;
+  if (images.value.length + files.length > MAX_EXAM_PAGES) {
+    error.value = `${PAGE_LIMIT_MESSAGE}，本次未添加图片`;
+    return;
+  }
   for (const f of files) {
     if (!f.type.startsWith("image/")) {
       error.value = "仅支持图片文件（JPG / PNG / WebP）";

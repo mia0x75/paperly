@@ -17,7 +17,7 @@
       />
     </div>
 
-    <p v-if="notice !== ''" class="text-destructive text-xs">{{ notice }}</p>
+    <p v-if="notice !== ''" role="alert" class="text-destructive text-xs">{{ notice }}</p>
 
     <div v-if="items.length > 0" class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
       <div
@@ -101,6 +101,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
 import { usePageThumbnail } from "../lib/usePageThumbnail";
+import { MAX_EXAM_PAGES, PAGE_LIMIT_MESSAGE } from "../lib/examPages";
 import Button from "./ui/Button.vue";
 import Icon from "./Icon.vue";
 import type { PageOpsPayload, PageSummary } from "../api/types";
@@ -115,8 +116,6 @@ import type { PageOpsPayload, PageSummary } from "../api/types";
  * Emits (payload, files) for the parent to submit; networking/polling/optimistic
  * updates live in the parent. This component only manages working state + validation.
  */
-const MAX_PAGES_OPS = 50; // matches the backend planPagesOps limit
-
 const props = defineProps<{
   /** Server's current pages (snapshotted into working state on open). */
   pages: readonly PageSummary[];
@@ -167,15 +166,12 @@ function onFileChange(event: Event): void {
   const chosen = Array.from(input.files ?? []);
   input.value = "";
   if (chosen.length === 0) return;
-  const room = MAX_PAGES_OPS - keptItems.value.length;
-  if (room <= 0) {
-    notice.value = `每份试卷最多 ${MAX_PAGES_OPS} 页`;
+  if (keptItems.value.length + chosen.length > MAX_EXAM_PAGES) {
+    notice.value = `${PAGE_LIMIT_MESSAGE}，本次未添加图片`;
     return;
   }
-  const accepted = chosen.slice(0, room);
-  notice.value =
-    accepted.length < chosen.length ? `超出页数上限，只添加了前 ${accepted.length} 张` : "";
-  for (const file of accepted) {
+  notice.value = "";
+  for (const file of chosen) {
     items.value.push({
       key: `n:${newSeq++}`,
       pageId: null,
@@ -206,6 +202,10 @@ function toggleMark(it: EditItem): void {
     if (it.previewUrl) URL.revokeObjectURL(it.previewUrl);
     items.value = items.value.filter((x) => x.key !== it.key);
     notice.value = "";
+    return;
+  }
+  if (it.deleted && keptItems.value.length >= MAX_EXAM_PAGES) {
+    notice.value = `${PAGE_LIMIT_MESSAGE}，请先移除其他页再取消删除`;
     return;
   }
   if (!it.deleted) {
@@ -277,7 +277,7 @@ function buildPlan(): { payload: PageOpsPayload; files: File[] } | null {
     finalOrder.push(`new_${files.length}`);
     files.push(it.file);
   }
-  if (finalOrder.length === 0 || finalOrder.length > MAX_PAGES_OPS) return null;
+  if (finalOrder.length === 0 || finalOrder.length > MAX_EXAM_PAGES) return null;
   return { payload: { delete_page_ids: deletePageIds, final_order: finalOrder }, files };
 }
 

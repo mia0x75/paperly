@@ -109,11 +109,11 @@ function sign(sig: string, type: number, id: number, text: string): string {
  * Simulate file selection: happy-dom's input.files is read-only, so swap the
  * instance property in place.
  */
-function addFile(doc: Document, name: string): void {
+function addFile(doc: Document, ...names: string[]): void {
   const input = doc.querySelector('input[type="file"]') as unknown as HTMLInputElement | null;
   if (!input) throw new Error("未找到文件输入框");
-  const file = new File(["x"], name, { type: "image/png" });
-  Object.defineProperty(input, "files", { value: [file], configurable: true });
+  const files = names.map(name => new File(["x"], name, { type: "image/png" }));
+  Object.defineProperty(input, "files", { value: files, configurable: true });
   // Must use happy-dom's Event: Bun's native Event occupies the global name
   // (setup doesn't override it) and happy-dom's dispatchEvent doesn't recognize it.
   // At the type level happy-dom Event and lib.dom Event differ structurally, so it
@@ -973,6 +973,23 @@ const suite: TestSuite = {
     }],
 
     // --- Page-level operations (delete / add / drag-reorder -> one reorder_pages task) ---
+    ["编辑时允许 50 页，超限不能部分添加或撤销删除", async () => {
+      const r = await mountViewer({ exam: LONG_EXAM });
+      clickButton(r.doc, "编辑试卷页");
+      await flush();
+      clickTitle(r.doc, "删除这页");
+      addFile(r.doc, "a.png", "b.png");
+      await flush();
+      assertIncludes(r.text, "最多 50 页", "超限提示");
+      assertEqual(titleCount(r.doc, "移除这张新页"), 0, "整批拒绝");
+      addFile(r.doc, "a.png");
+      await flush();
+      assertEqual(titleCount(r.doc, "移除这张新页"), 1, "允许补满");
+      clickTitle(r.doc, "取消删除");
+      await flush();
+      assertIncludes(r.text, "最多 50 页", "撤销超限提示");
+      assertEqual(titleCount(r.doc, "取消删除"), 1, "保留删除标记");
+    }],
     ["「编辑试卷页」打开编辑器，取消原样回画廊", async () => {
       const r = await mountViewer();
       await flush();
