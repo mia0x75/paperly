@@ -32,6 +32,11 @@ build-backend:
 	@mkdir -p $(BIN_DIR)
 	CGO_ENABLED=0 $(GO) build -trimpath $(GOFLAGS) -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/$(BINARY) $(ENTRY)
 
+# Go 和 Air 的临时可执行文件目录会被清理。
+ifeq ($(strip $(PAPERLY_DATA_DIR)),)
+run dev: override export PAPERLY_DATA_DIR := $(CURDIR)/data
+endif
+
 ## run: 直接运行后端（不产出二进制）
 run:
 	$(GO) run $(ENTRY)
