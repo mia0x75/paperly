@@ -619,20 +619,20 @@ func TestSubjectServiceListByGradeFilters(t *testing.T) {
 
 	// grade<=0 / out-of-range → full dictionary (backward-compatible contract).
 	for _, g := range []int{0, -1, 13} {
-		rows, err := svc.ListByGrade(ctx, g)
+		rows, err := svc.ListByGradeTrack(ctx, g, 0)
 		require.NoError(t, err)
 		require.Len(t, rows, 3, "grade=%d 应返回全部", g)
 	}
 
-	primary, err := svc.ListByGrade(ctx, 3)
+	primary, err := svc.ListByGradeTrack(ctx, 3, 0)
 	require.NoError(t, err)
 	require.Len(t, primary, 2, "小学：语文 + 科学")
 
-	junior, err := svc.ListByGrade(ctx, 8)
+	junior, err := svc.ListByGradeTrack(ctx, 8, 0)
 	require.NoError(t, err)
 	require.Len(t, junior, 2, "初中：语文 + 物理")
 
-	senior, err := svc.ListByGrade(ctx, 11)
+	senior, err := svc.ListByGradeTrack(ctx, 11, 0)
 	require.NoError(t, err)
 	require.Len(t, senior, 2, "高中：语文 + 物理")
 }
@@ -769,16 +769,6 @@ func (f *fakeSubjectRepo) Update(_ context.Context, id int64, name *string, mask
 		}
 	}
 	return 0, nil
-}
-
-func (f *fakeSubjectRepo) ListByStageBit(_ context.Context, bit int) ([]*domain.Subject, error) {
-	out := make([]*domain.Subject, 0, len(f.rows))
-	for _, s := range f.rows {
-		if s.GradeMask&bit != 0 {
-			out = append(out, s)
-		}
-	}
-	return out, nil
 }
 
 func (f *fakeSubjectRepo) ListFiltered(_ context.Context, stageBit, trackBit int) ([]*domain.Subject, error) {

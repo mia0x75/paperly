@@ -66,19 +66,6 @@ func (r *SubjectRepoSQLite) List(ctx context.Context) ([]*domain.Subject, error)
 	return out, nil
 }
 
-// Uses the read pool.
-func (r *SubjectRepoSQLite) ListByStageBit(ctx context.Context, bit int) ([]*domain.Subject, error) {
-	var out []*domain.Subject
-	if err := r.readExt().SelectContext(ctx, &out,
-		`SELECT `+subjectColumns+` FROM subjects WHERE (mask & ?) != 0 ORDER BY sort_order ASC, id ASC`, bit); err != nil {
-		return nil, fmt.Errorf("list subjects by stage bit: %w", err)
-	}
-	if out == nil {
-		out = make([]*domain.Subject, 0)
-	}
-	return out, nil
-}
-
 // A zero bit drops that dimension's clause (matches every row), so ListFiltered(ctx, 0, 0)
 // equals List. Uses the read pool; all values are parameterized.
 func (r *SubjectRepoSQLite) ListFiltered(ctx context.Context, stageBit, trackBit int) ([]*domain.Subject, error) {

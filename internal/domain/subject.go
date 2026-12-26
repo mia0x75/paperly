@@ -94,8 +94,6 @@ type SubjectRepository interface {
 	ImportSeed(ctx context.Context, rows []*Subject) (int64, error)
 	// List returns all subjects, sort_order ASC, id ASC.
 	List(ctx context.Context) ([]*Subject, error)
-	// ListByStageBit returns subjects visible in the stage (mask & bit != 0), sort_order ASC, id ASC.
-	ListByStageBit(ctx context.Context, bit int) ([]*Subject, error)
 	// ListFiltered returns subjects matching a stage bit AND a track bit. A zero bit means "do not
 	// filter that dimension", so ListFiltered(ctx, 0, 0) == List.
 	ListFiltered(ctx context.Context, stageBit, trackBit int) ([]*Subject, error)

@@ -320,9 +320,7 @@ func TestSubjectRepoDeleteMissing(t *testing.T) {
 	require.Zero(t, n)
 }
 
-// TestSubjectRepoMaskRoundTripAndFilter covers the mask column write/read path
-// and the per-stage filter used by GET /api/subjects?grade=N.
-func TestSubjectRepoListByStageBitFiltersByMask(t *testing.T) {
+func TestSubjectRepoListFilteredByStageOnly(t *testing.T) {
 	ctx := context.Background()
 	repo := NewSubjectRepoSQLite(openTestDB(t))
 
@@ -333,13 +331,13 @@ func TestSubjectRepoListByStageBitFiltersByMask(t *testing.T) {
 	_, err = repo.Insert(ctx, &domain.Subject{Code: "science", Name: "科学", SortOrder: 3, GradeMask: domain.StagePrimary})
 	require.NoError(t, err)
 
-	junior, err := repo.ListByStageBit(ctx, domain.StageJunior)
+	junior, err := repo.ListFiltered(ctx, domain.StageJunior, 0)
 	require.NoError(t, err)
 	require.Len(t, junior, 2, "初中可见：语文 + 生物")
 	names := []string{junior[0].Name, junior[1].Name}
 	require.ElementsMatch(t, []string{"语文", "生物"}, names)
 
-	primary, err := repo.ListByStageBit(ctx, domain.StagePrimary)
+	primary, err := repo.ListFiltered(ctx, domain.StagePrimary, 0)
 	require.NoError(t, err)
 	require.Len(t, primary, 2, "小学可见：语文 + 科学")
 }

@@ -49,17 +49,6 @@ func (s *SubjectService) List(ctx context.Context) ([]*domain.Subject, error) {
 	return s.repo.List(ctx)
 }
 
-// ListByGrade returns the subjects visible to the given grade. grade <= 0 (or an
-// out-of-range grade) returns the full dictionary, matching the "no filter" contract
-// of GET /api/subjects.
-func (s *SubjectService) ListByGrade(ctx context.Context, grade int) ([]*domain.Subject, error) {
-	bit := domain.StageBitForGrade(grade)
-	if bit == 0 {
-		return s.repo.List(ctx)
-	}
-	return s.repo.ListByStageBit(ctx, bit)
-}
-
 // ListByGradeTrack returns subjects filtered by both grade stage and kid track.
 //
 //   - grade <= 0 (or out of range) → no stage filter.

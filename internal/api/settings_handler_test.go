@@ -70,16 +70,6 @@ func (m *memSubjectRepo) Update(ctx context.Context, id int64, name *string, mas
 	return 1, nil
 }
 
-func (m *memSubjectRepo) ListByStageBit(_ context.Context, bit int) ([]*domain.Subject, error) {
-	out := make([]*domain.Subject, 0, len(m.rows))
-	for _, s := range m.rows {
-		if s.GradeMask&bit != 0 {
-			out = append(out, s)
-		}
-	}
-	return out, nil
-}
-
 func (m *memSubjectRepo) ListFiltered(_ context.Context, stageBit, trackBit int) ([]*domain.Subject, error) {
 	out := make([]*domain.Subject, 0, len(m.rows))
 	for _, s := range m.rows {
