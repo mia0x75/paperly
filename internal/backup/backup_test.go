@@ -212,6 +212,43 @@ func TestBackupLegacyPagePath(t *testing.T) {
 	require.NoError(t, err)
 }
 
+type cancelDuringCopy struct {
+	context.Context
+	cancel context.CancelFunc
+	target string
+	bytes  int64
+}
+
+func (c *cancelDuringCopy) Err() error {
+	if st, err := os.Stat(c.target); err == nil && st.Size() > 0 {
+		c.bytes = st.Size()
+		c.cancel()
+	}
+	return c.Context.Err()
+}
+
+func TestCreateCancelsDuringAssetCopy(t *testing.T) {
+	svc, _, metrics, root := newTestService(t, fixedNow())
+	assets := filepath.Join(root, "assets")
+	require.NoError(t, os.Mkdir(assets, 0o750))
+	const size = 1 << 20
+	require.NoError(t, os.WriteFile(filepath.Join(assets, "page"), make([]byte, size), 0o600))
+	dir := filepath.Join(svc.backupRoot(), "weekly")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	request := &cancelDuringCopy{Context: ctx, cancel: cancel, target: filepath.Join(dir, "assets_20260928_030000", "page")}
+	_, _, err := svc.Create(request)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Positive(t, request.bytes)
+	require.Less(t, request.bytes, int64(size))
+	require.True(t, svc.AssetLock.TryLock())
+	svc.AssetLock.Unlock()
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	require.Empty(t, entries)
+	require.Zero(t, metrics.count(domain.MetricBackupSuccess))
+}
+
 func TestBackupLocksAssets(t *testing.T) {
 	svc, ops, _, _ := newTestService(t, fixedNow())
 	ops.onVacuum = func() { require.False(t, svc.AssetLock.TryLock()) }

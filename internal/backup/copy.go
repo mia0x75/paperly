@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"io"
@@ -12,7 +13,20 @@ import (
 	"paperly/internal/storage"
 )
 
-func verifyCopiedPage(root string, p domain.Page) error {
+// Check cancellation between reads even when copying a single large file.
+type contextReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.r.Read(p)
+}
+
+func verifyCopiedPage(ctx context.Context, root string, p domain.Page) error {
 	path := p.FilePath
 	if canonical, ok := storage.CanonicalPageRel(p.ExamID, p.PageIndex, path); ok {
 		path = canonical
@@ -28,7 +42,7 @@ func verifyCopiedPage(root string, p domain.Page) error {
 	}
 	defer func() { _ = f.Close() }()
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	if _, err := io.Copy(h, contextReader{ctx, f}); err != nil {
 		return fmt.Errorf("read page %s: %w", path, err)
 	}
 	if fmt.Sprintf("%x", h.Sum(nil)) != p.SHA256 {
@@ -40,7 +54,7 @@ func verifyCopiedPage(root string, p domain.Page) error {
 // Streaming rather than os.ReadFile: exam asset directories can hold whole
 // volumes of images, and reading them all into memory is wasteful on a Box
 // (small single-machine) host.
-func copyFileBytes(src, dst string) (int64, error) {
+func copyFileBytes(ctx context.Context, src, dst string) (int64, error) {
 	in, err := os.Open(src)
 	if err != nil {
 		return 0, err
@@ -51,7 +65,7 @@ func copyFileBytes(src, dst string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	n, err := io.Copy(out, in)
+	n, err := io.Copy(out, contextReader{ctx, in})
 	if err != nil {
 		_ = out.Close()
 		return n, err

@@ -121,6 +121,9 @@ func (s *Service) backupRoot() string { return filepath.Join(s.dataDir, "backup"
 func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 	s.AssetLock.Lock()
 	defer s.AssetLock.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
 	now := s.nowFn()
 	ts := now.Format(backupTimestampLayout)
 	t := tierFor(now)
@@ -187,7 +190,7 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 
 	// Step 3: backup the filesystem (assets). The single-machine volume is
 	// small, so the whole directory is copied directly.
-	assetsBytes, err := copyDirInto(filepath.Join(s.dataDir, "assets"), dir, ts)
+	assetsBytes, err := copyDirInto(ctx, filepath.Join(s.dataDir, "assets"), dir, ts)
 	if err != nil {
 		return abort(fmt.Errorf("backup assets: %w", err))
 	}
@@ -199,6 +202,9 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 	m.DBBytes = info.Size()
 	m.DBIntegrity = integrity
 	m.AssetsBytes = assetsBytes
+	if err := ctx.Err(); err != nil {
+		return abort(err)
+	}
 	if err := s.writeManifest(dir, ts, m); err != nil {
 		return abort(err)
 	}
@@ -235,7 +241,7 @@ func (s *Service) Create(ctx context.Context) (*Manifest, int, error) {
 
 func (s *Service) verifyCopiedPages(ctx context.Context, dbPath, assetRoot string) error {
 	return s.opsRepo.CheckBackupPages(ctx, dbPath, func(p domain.Page) error {
-		return verifyCopiedPage(assetRoot, p)
+		return verifyCopiedPage(ctx, assetRoot, p)
 	})
 }
 
@@ -549,7 +555,7 @@ func copiedDirName(name, ts string) string {
 //
 // A missing source directory is normal (no exams uploaded yet) -> returns 0
 // rather than an error.
-func copyDirInto(src, dst, ts string) (int64, error) {
+func copyDirInto(ctx context.Context, src, dst, ts string) (int64, error) {
 	if _, err := os.Stat(src); err != nil {
 		if os.IsNotExist(err) {
 			return 0, nil
@@ -565,6 +571,9 @@ func copyDirInto(src, dst, ts string) (int64, error) {
 		if err != nil {
 			return err
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		rel, err := filepath.Rel(src, p)
 		if err != nil {
 			return err
@@ -577,7 +586,7 @@ func copyDirInto(src, dst, ts string) (int64, error) {
 			}
 			return os.MkdirAll(targetPath, 0o750)
 		}
-		n, err := copyFileBytes(p, targetPath)
+		n, err := copyFileBytes(ctx, p, targetPath)
 		if err != nil {
 			return err
 		}
