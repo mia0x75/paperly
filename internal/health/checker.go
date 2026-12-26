@@ -41,11 +41,6 @@ const (
 	// WarnBackupAgeHours: warn if the latest backup is older than this many hours
 	// (default 25h, i.e. one missed backup cycle).
 	WarnBackupAgeHours = 25
-	// WarnRecentWindowFail: warn if recent_window parse failures in the last 7
-	// days exceed this count (the AC1 example says >20).
-	WarnRecentWindowFail = 20
-	// RecentWindowDays is the metric statistics window (last 7 days).
-	RecentWindowDays = 7
 )
 
 type Check struct {
@@ -212,27 +207,6 @@ func (s *Service) checkFilesystem() Check {
 		return warn(key, title, value, "磁盘占用超过 90%，请清理或扩容")
 	}
 	return ok(key, title, value, fmt.Sprintf("剩余 %s", HumanBytes(int64(usage.Free))))
-}
-
-// checkRecentWindow check 8: recent_window parse failure count in the last 7
-// days (AC1).
-//
-// This item is why AC1 exists: "data pending repair" is an in-memory variable
-// that resets to zero on restart, so system_metrics — its only persistence
-// location — is what lets the health page report the real count.
-//
-//nolint:unused
-func (s *Service) checkRecentWindow(ctx context.Context) Check {
-	const key, title = "recent_window_fail", "近期窗口解析失败"
-	n, err := s.metrics.SumSince(ctx, domain.MetricRecentWindowParseFail, RecentWindowDays)
-	if err != nil {
-		return fail(key, title, "unknown", "failed to read metrics: "+err.Error())
-	}
-	value := fmt.Sprintf("近 %d 天 %d 次", RecentWindowDays, n)
-	if n > WarnRecentWindowFail {
-		return warn(key, title, value, fmt.Sprintf("超过 %d 次，近期表现权重可能失真，建议执行全量重算", WarnRecentWindowFail))
-	}
-	return ok(key, title, value, "无异常")
 }
 
 // checkMaintenanceCursor check 10: daily maintenance cursor.

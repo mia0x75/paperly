@@ -26,12 +26,6 @@ import (
 const (
 	// -- counter (is_gauge=0, accumulates for the day) --
 
-	// MetricParseFail recent_window parse failure.
-	//
-	// The name in code predates the design doc: domain already recorded data
-	// as "recent_window_parse_fail", and renaming would make old failure counts
-	// undiscoverable, so the code name is kept.
-	MetricParseFail = domain.MetricRecentWindowParseFail
 	// Backup success count.
 	MetricBackupSuccess = domain.MetricBackupSuccess
 	// Backup failure count.

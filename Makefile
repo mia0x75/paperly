@@ -19,7 +19,6 @@ LDFLAGS     += -X main.version=$(VERSION) -X \"main.buildTime=$(BUILD_TIME)\"
 
 ## build: 编译前端 + 后端到 bin/（前端产物经 go:embed 打入单二进制）
 build: export CGO_ENABLED=0
-build: export GOAMD64_VERSION=v3
 build: frontend
 	@mkdir -p $(BIN_DIR)
 	$(GO) build -trimpath $(GOFLAGS) -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/$(BINARY) $(ENTRY)

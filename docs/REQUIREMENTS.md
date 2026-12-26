@@ -875,7 +875,7 @@ Handler 消费时自行查目标、查不到标 `status=4(skipped)`；允许重�
 | 页重排（删 / 加 / 排页） | **异步入队**（kind=5） | 涉及临时文件与批量插页，异步更稳 |
 | 备份 | **异步入队**（kind=3） | 界面/接口触发 |
 | 每日统计 | **独立 goroutine 直接执行** | maintenance，不经 worker（仅年级推进经队列） |
-| 年级推进 | maintenance **入队**（kind=2）→ worker 消费 | 每个孩子每学年入队一次；写回时校验在读状态、原年级和原学年 |
+| 年级推进 | maintenance **入队**（kind=2）→ worker 消费 | 按孩子和学年去重；重试耗尽且仍未推进时由后续维护补发。写回时校验在读状态、原年级和原学年 |
 
 **结果日志**：worker 对每种终态都写结构化日志（`internal/worker/worker.go`）：
 

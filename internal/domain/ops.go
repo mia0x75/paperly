@@ -44,8 +44,6 @@ const (
 
 // system_metrics metric names (centralized to avoid typos across the codebase).
 const (
-	// recent_window parse failure (AC1, reported by the mastery chain).
-	MetricRecentWindowParseFail = "recent_window_parse_fail"
 	// successful backups.
 	MetricBackupSuccess = "backup_success"
 	// failed backups.

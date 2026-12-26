@@ -40,9 +40,8 @@ func (f *fakeOpsRepo) SchemaDisplayTag(context.Context) (string, error) {
 	return f.tag, f.tagErr
 }
 
-// fakeMetricRepo provides Sum/Latest aggregation.
+// fakeMetricRepo provides the last successful backup time.
 type fakeMetricRepo struct {
-	sums   map[string]int
 	latest map[string]time.Time
 	found  map[string]bool
 	err    error
@@ -50,7 +49,6 @@ type fakeMetricRepo struct {
 
 func newFakeMetricRepo() *fakeMetricRepo {
 	return &fakeMetricRepo{
-		sums:   map[string]int{},
 		latest: map[string]time.Time{},
 		found:  map[string]bool{},
 	}
@@ -65,12 +63,7 @@ func (f *fakeMetricRepo) DeleteGaugeOlderThan(context.Context, string) (int64, e
 func (f *fakeMetricRepo) GaugeSeries(context.Context, []string, int) ([]domain.GaugePoint, error) {
 	return nil, nil
 }
-func (f *fakeMetricRepo) SumSince(_ context.Context, name string, _ int) (int, error) {
-	if f.err != nil {
-		return 0, f.err
-	}
-	return f.sums[name], nil
-}
+func (f *fakeMetricRepo) SumSince(context.Context, string, int) (int, error) { return 0, f.err }
 func (f *fakeMetricRepo) MaxSince(context.Context, string, int) (int, error) { return 0, f.err }
 func (f *fakeMetricRepo) LatestAt(_ context.Context, name string) (time.Time, bool, error) {
 	if f.err != nil {
@@ -106,7 +99,6 @@ func newHealthy(t *testing.T) (*Service, *fakeOpsRepo, *fakeMetricRepo, *fakeCur
 	t.Helper()
 	ops := &fakeOpsRepo{integrity: "ok", size: 48 << 20, tag: "v1.0.0"}
 	met := newFakeMetricRepo()
-	met.sums[domain.MetricRecentWindowParseFail] = 0
 	met.found[domain.MetricBackupLastAt] = true
 	met.latest[domain.MetricBackupLastAt] = testNow.Add(-2 * time.Hour)
 	cur := &fakeCursorRepo{c: &domain.MaintenanceCursor{

@@ -15,9 +15,6 @@ import (
 
 var ErrBackupNotFound = errors.New("backup not found")
 
-// ExportFileName is what the parent sees in the download directory.
-const ExportFileName = "paperly-backup.tar.gz"
-
 // StreamExport packs a backup directory into a tar.gz and streams it to w.
 //
 // Why export as a single file instead of having the parent copy the directory
