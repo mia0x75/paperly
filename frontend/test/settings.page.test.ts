@@ -507,6 +507,20 @@ const suite: TestSuite = {
       assertIncludes(text, "实际在读学科", "引导修改现有学生选科");
     }],
 
+    ["科目删除失败时可直接看到错误和列表", async () => {
+      const r = await mountPage(SubjectsPage, { path: "/subjects", responses: {
+        "GET /api/subjects": SUBJECTS,
+        "DELETE /api/subjects/5": { code: 40001, message: "科目仍有试卷引用" },
+      } });
+      clickButton(r.doc, "删除");
+      await flush();
+      r.doc.querySelector<HTMLButtonElement>('[role="dialog"] button.bg-destructive')?.click();
+      await flush();
+      assertIncludes(r.text, "科目仍有试卷引用", "显示拒绝原因");
+      assert(!r.doc.querySelector('[role="dialog"]'), "关闭确认框");
+      assertIncludes(r.doc.querySelector("ul")?.textContent ?? "", "奥数思维", "保留列表");
+    }],
+
     ["系统内置科目不可删，自建科目可删", async () => {
       const r = await subjects();
       // The "system-provided" hint exists; only the self-created subject should

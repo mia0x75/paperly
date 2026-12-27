@@ -5,6 +5,7 @@
       <Button variant="outline" icon="add" @click="addOpen = true">添加科目</Button>
     </div>
 
+    <p v-if="deleteError" role="alert" class="text-destructive text-sm">{{ deleteError }}</p>
     <ErrorState v-if="error !== ''" :message="error" retry-label="重试" @retry="load" />
     <div v-else-if="loading" class="space-y-2">
       <div v-for="i in 3" :key="i" class="bg-muted animate-pulse h-11 rounded-lg" />
@@ -146,6 +147,7 @@ const savingMask = ref(false);
 const maskError = ref("");
 
 const deleteOpen = ref(false);
+const deleteError = ref("");
 const deleteTarget = ref<SubjectSummary | null>(null);
 
 const saving = ref(false);
@@ -158,6 +160,7 @@ const deleteMessage = computed(() =>
 
 async function load(): Promise<void> {
   loading.value = true;
+  deleteError.value = "";
   error.value = "";
   try {
     subjects.value = await settingsApi.subjects();
@@ -204,6 +207,7 @@ async function renameSubject(name: string): Promise<void> {
 }
 
 function askDelete(s: SubjectSummary): void {
+  deleteError.value = "";
   deleteTarget.value = s;
   deleteOpen.value = true;
 }
@@ -216,7 +220,8 @@ async function confirmDelete(): Promise<void> {
     deleteOpen.value = false;
     await load();
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
+    deleteOpen.value = false;
+    deleteError.value = e instanceof Error ? e.message : String(e);
   } finally {
     deleting.value = false;
   }
