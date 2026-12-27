@@ -25,7 +25,7 @@ import SubjectsPage from "../src/pages/settings/SubjectsPage.vue";
 import KnowledgePointsPage from "../src/pages/settings/KnowledgePointsPage.vue";
 import SystemPage from "../src/pages/settings/SystemPage.vue";
 import type { Component } from "vue";
-import type { Document, Element as HappyElement, HTMLInputElement } from "happy-dom";
+import type { Document, Element as HappyElement, HTMLButtonElement, HTMLInputElement } from "happy-dom";
 
 const METRICS = {
   database: { size_bytes: 15000000, size_human: "14.3 MB", last_backup_at: "2026-09-30 03:00", schema_tag: "v1.0.0" },
@@ -500,7 +500,9 @@ const suite: TestSuite = {
 
     ["自建科目学段说明区分默认选科和已有选科", async () => {
       const r = await subjects();
-      Array.from(r.doc.querySelectorAll("li button")).find(b => b.closest("li")?.textContent.includes("奥数思维") && b.textContent.includes("学段"))?.click();
+      Array.from(r.doc.querySelectorAll<HTMLButtonElement>("li button")).find(b =>
+        b.closest("li")?.textContent.includes("奥数思维") && b.textContent.includes("学段"),
+      )?.click();
       await flush();
       const text = r.doc.querySelector('[role="dialog"]')?.textContent ?? "";
       assertIncludes(text, "默认选科", "说明学段用途");
