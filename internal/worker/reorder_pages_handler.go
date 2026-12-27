@@ -261,7 +261,8 @@ func handleReorderPages(ctx context.Context, deps Deps, task *domain.Task) error
 		return fmt.Errorf("retire staging directory %s: %w", d.TaskDir, err)
 	}
 	if err := os.RemoveAll(retired); err != nil {
-		return nonRetryable(fmt.Errorf("clean retired staging directory %s: %w", retired, err))
+		// The page changes are complete. Startup cleanup can retry this directory.
+		deps.Log.Warn("clean retired staging directory", "task_id", task.ID, "dir", retired, "error", err)
 	}
 	return nil
 }

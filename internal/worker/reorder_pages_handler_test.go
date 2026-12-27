@@ -1,11 +1,13 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -313,6 +315,33 @@ func TestReplacementRepairsDamagedDestinationFromVerifiedStage(t *testing.T) {
 	data, err := os.ReadFile(final)
 	require.NoError(t, err)
 	require.Equal(t, "NEW", string(data))
+}
+
+func TestReorderRetiredCleanupFailureOnlyWarns(t *testing.T) {
+	deps, dir, store := reorderDeps(t)
+	var logs bytes.Buffer
+	deps.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	seedReorderFS(t, dir, 14, "A")
+	stage := filepath.Join(dir, "assets/tmp/retry")
+	locked := filepath.Join(stage, "locked")
+	require.NoError(t, os.MkdirAll(locked, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(stage, "new_0.webp"), []byte("NEW"), 0o600))
+	probe := filepath.Join(locked, "file")
+	require.NoError(t, os.WriteFile(probe, nil, 0o600))
+	require.NoError(t, os.Chmod(locked, 0o500))
+	t.Cleanup(func() {
+		if _, err := os.Stat(locked); os.IsNotExist(err) {
+			locked = filepath.Join(stage+".done", "locked")
+		}
+		require.NoError(t, os.Chmod(locked, 0o700))
+	})
+	if os.Remove(probe) == nil {
+		t.Skip("filesystem permits deletion in read-only directories")
+	}
+	require.NoError(t, handleReorderPages(t.Context(), deps, replacementTask(t)))
+	require.Len(t, store.inserted, 1)
+	require.DirExists(t, stage+".done")
+	require.Contains(t, logs.String(), "level=WARN")
 }
 
 func TestReplacementSurvivesInsertRetry(t *testing.T) {
