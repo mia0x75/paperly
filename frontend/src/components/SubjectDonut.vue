@@ -34,7 +34,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { Doughnut } from "vue-chartjs";
-// Must use chart.js/auto for full registration (see the pitfall note in ChartWrapper.vue):
+// Must use chart.js/auto for full registration:
 // named-exported controller modules, after tree-shaking, only contain types, not class instances.
 import "chart.js/auto";
 import type { TooltipItem } from "chart.js";
@@ -47,9 +47,7 @@ import type { SubjectShare } from "../api/types";
 /**
  * SubjectDonut -- subject distribution donut chart.
  *
- * Separate from ChartWrapper (line chart): donut data/config differ too much (no axes,
- * cutout, per-segment colors) to share without if/else. Pure presentational; filters
- * come through the `action` slot.
+ * Filters come through the `action` slot.
  */
 const props = withDefaults(
   defineProps<{

@@ -66,7 +66,7 @@ export function assertDOMReady(): void {
  *
  * happy-dom has no real canvas, so `HTMLCanvasElement.getContext("2d")` returns
  * null; Chart.js then takes its fallback branch and `console.error`s, so every case
- * mounting a chart page (DashboardPanels / ChartWrapper) emits two "Failed to
+ * mounting a chart page (DashboardPanels / StorageTrendCard) emits "Failed to
  * create chart" lines. That's an environment gap, not a business bug.
  *
  * The returned Proxy yields no-op functions for unknown properties, with sensible

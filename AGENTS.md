@@ -260,7 +260,7 @@ grep -r 'echo\.' internal/domain/        # 应 0 命中
 | `Button` | 六变体 default/destructive/outline/secondary/ghost/link；四尺寸 default h-9/sm h-8/lg h-10/icon size-9；强制 `transition-all duration-150 ease-out active:scale-[0.98]` |
 | `StatusBadge` | `rounded-md px-2 py-0.5 text-xs font-medium`；变体 default/secondary/destructive/outline/success/warning |
 | `Table` | 表头 `text-muted-foreground text-sm`、极细边线、空值 `—`、slot 单元格；可点击行 `hover:bg-muted/30 transition-colors cursor-pointer` |
-| `ChartWrapper` | vue-chartjs（`Line`）卡片；`theme/chart.ts` 主题随 mode 重算；默认高 320px |
+| `DashboardPanels` / `StorageTrendCard` | vue-chartjs 图表；`theme/chart.ts` 提供主题配置 |
 | `Layout` | 主区 `max-w-5xl`、header 左 LOGO 右导航、无 sidebar |
 | `Logo` | Jersey 15 + `> Paperly`（前缀 `> `，无 `+`） |
 | `BackgroundPattern` | 径向圆点网格 + 中心径向遮罩 |
