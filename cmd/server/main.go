@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -70,10 +71,11 @@ func cleanStaleTemp(ctx context.Context, tasks *repository.TaskRepoSQLite, dir s
 	cutoff := time.Now().Add(-24 * time.Hour)
 	for _, entry := range entries {
 		name := entry.Name()
-		if !entry.IsDir() || len(name) != 32 || keep[filepath.FromSlash(storage.TempTaskRel(name))] {
+		token := strings.TrimSuffix(name, ".done")
+		if !entry.IsDir() || len(token) != 32 || keep[filepath.FromSlash(storage.TempTaskRel(name))] {
 			continue
 		}
-		if _, err := hex.DecodeString(name); err != nil {
+		if _, err := hex.DecodeString(token); err != nil {
 			continue
 		}
 		info, err := entry.Info()

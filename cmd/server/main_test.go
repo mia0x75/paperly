@@ -34,11 +34,18 @@ func TestCleanStaleTemp(t *testing.T) {
 		return path
 	}
 	orphan, owned, recent := makeDir(25*time.Hour), makeDir(25*time.Hour), makeDir(time.Hour)
+	retired, fresh, invalid := makeDir(25*time.Hour), makeDir(time.Hour), makeDir(25*time.Hour)
+	require.NoError(t, os.Rename(retired, retired+".done"))
+	require.NoError(t, os.Rename(fresh, fresh+".done"))
+	require.NoError(t, os.Rename(invalid, invalid+".done.done"))
 	_, err = tasks.Insert(ctx, &domain.Task{Kind: domain.TaskKindReorderPages, Status: domain.TaskStatusFailed,
 		Detail: `{"task_dir":"` + storage.TempTaskRel(filepath.Base(owned)) + `"}`})
 	require.NoError(t, err)
 	require.NoError(t, cleanStaleTemp(ctx, tasks, dir))
 	require.NoDirExists(t, orphan)
+	require.NoDirExists(t, retired+".done")
+	require.DirExists(t, fresh+".done")
+	require.DirExists(t, invalid+".done.done")
 	require.DirExists(t, owned)
 	require.DirExists(t, recent)
 }
