@@ -30,7 +30,7 @@ g.document = testDocument;
 // so each must be copied over.
 for (const key of [
   "Node", "Element", "HTMLElement", "SVGElement", "MathMLElement", "Text", "Comment",
-  "DocumentFragment", "Event", "CustomEvent", "MouseEvent", "KeyboardEvent", "NodeList",
+  "Document", "ShadowRoot", "DocumentFragment", "Event", "CustomEvent", "MouseEvent", "KeyboardEvent", "NodeList",
   "HTMLCollection", "DOMParser", "getComputedStyle", "requestAnimationFrame",
   "cancelAnimationFrame", "HTMLTemplateElement", "HTMLInputElement", "HTMLSelectElement",
   "HTMLTextAreaElement", "HTMLButtonElement", "HTMLAnchorElement", "HTMLImageElement",
