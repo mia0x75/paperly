@@ -498,6 +498,15 @@ const suite: TestSuite = {
       assertIncludes(r.text, "backup_cron_job", "任务游标");
     }],
 
+    ["自建科目学段说明区分默认选科和已有选科", async () => {
+      const r = await subjects();
+      Array.from(r.doc.querySelectorAll("li button")).find(b => b.closest("li")?.textContent.includes("奥数思维") && b.textContent.includes("学段"))?.click();
+      await flush();
+      const text = r.doc.querySelector('[role="dialog"]')?.textContent ?? "";
+      assertIncludes(text, "默认选科", "说明学段用途");
+      assertIncludes(text, "实际在读学科", "引导修改现有学生选科");
+    }],
+
     ["系统内置科目不可删，自建科目可删", async () => {
       const r = await subjects();
       // The "system-provided" hint exists; only the self-created subject should

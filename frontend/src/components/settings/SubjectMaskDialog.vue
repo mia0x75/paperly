@@ -1,8 +1,9 @@
 <template>
-  <Modal :show="show" :title="`「${subject?.name ?? ''}」可见范围`" @close="close">
+  <Modal :show="show" :title="`「${subject?.name ?? ''}」默认选科范围`" @close="close">
     <p class="text-muted-foreground mt-0 mb-4 text-sm">
       <span v-if="isSystem">系统内置科目的学段与文理信息为只读，不可更改。</span>
-      <span v-else>勾选该科目出现的学段与文理分科；全部取消则该科目在试卷筛选与雷达图中隐藏。</span>
+      <span v-else>学段与文理分科用于默认选科，修改后不会自动更改已有学生的选科。</span>
+      如需调整某个学生的科目，请在学生列表中点击「编辑」，修改「实际在读学科」。
     </p>
 
     <p class="text-muted-foreground mb-2 text-xs font-medium">学段</p>
@@ -66,7 +67,7 @@ import { SUBJECT_STAGE_OPTIONS, SUBJECT_TRACK_OPTIONS } from "../../lib/subject"
  * three stage bits (low 3) and two track bits (high 2).
  *
  * Local `mask` re-seeds from the subject on every open (never show the previous
- * selection). 0 (all unchecked) is valid: hides the subject everywhere.
+ * selection). 0 (all unchecked) excludes the subject from defaults.
  * System-preset subjects (source=1) are read-only (Close only, no Save).
  */
 const SOURCE_SYSTEM = 1;
