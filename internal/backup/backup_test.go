@@ -727,7 +727,7 @@ func TestBackupListRejectsInvalidCreatedAt(t *testing.T) {
 	require.NoError(t, new(Service).writeManifest(dir, ts, &m))
 
 	items, err := svc.List()
-	require.NoError(t, err)
+	require.ErrorIs(t, err, ErrDamagedSnapshot)
 	require.Empty(t, items)
 }
 
@@ -853,6 +853,21 @@ func TestBackupTierFailureIsIsolated(t *testing.T) {
 		require.NoFileExists(t, filepath.Join(weekly, "paperly_20260928_030000.db"))
 		require.FileExists(t, filepath.Join(weekly, name))
 	})
+}
+
+func TestMalformedPublishedManifestWarnsWithHealthySibling(t *testing.T) {
+	svc, _, _, _ := newTestService(t, fixedNow())
+	dir := filepath.Join(svc.backupRoot(), "weekly")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	seedSnapshot(t, dir, "20260928_030000")
+	stem := filepath.Join(dir, "paperly_20260928_030001.manifest.")
+	require.NoError(t, os.WriteFile(stem+"tmp", []byte("{"), 0o600))
+	_, err := svc.List()
+	require.NoError(t, err)
+	require.NoError(t, os.Rename(stem+"tmp", stem+"json"))
+	items, err := svc.List()
+	require.ErrorIs(t, err, ErrDamagedSnapshot)
+	require.Len(t, items, 1)
 }
 
 func TestBackupUnreadableManifestKeepsReadableSibling(t *testing.T) {

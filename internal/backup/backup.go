@@ -544,7 +544,7 @@ func listBackupFiles(dir string) ([]Manifest, error) {
 	}
 	var snapshots []Manifest
 	var failures error
-	// Missing or invalid manifests are unpublished snapshots. Report actual I/O failures.
+	// A concurrent prune may remove a manifest between ReadDir and Lstat.
 	recordReadError := func(err error) {
 		if _, ok := errors.AsType[*os.PathError](err); ok && !errors.Is(err, os.ErrNotExist) {
 			failures = errors.Join(failures, err)
@@ -559,7 +559,9 @@ func listBackupFiles(dir string) ([]Manifest, error) {
 			ts := strings.TrimSuffix(strings.TrimPrefix(n, backupFilePrefix), ".manifest.json")
 			m, err := readSnapshotManifest(dir, ts, n)
 			if err != nil {
-				recordReadError(err)
+				if !errors.Is(err, os.ErrNotExist) {
+					failures = errors.Join(failures, fmt.Errorf("%w: %s: %w", ErrDamagedSnapshot, n, err))
+				}
 				continue
 			}
 			st, err := os.Lstat(filepath.Join(dir, m.DBFile))
