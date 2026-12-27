@@ -14,6 +14,8 @@ import type { Element as HappyElement } from "happy-dom";
 import { testWindow } from "./setup";
 import { KID_ID_KEY, KID_NAME_KEY, KID_GRADE_KEY } from "../src/lib/kidSession";
 import ExamListPage from "../src/pages/ExamListPage.vue";
+import ParentLayout from "../src/layouts/ParentLayout.vue";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { checkFilterRace } from "./filterRace";
 import type { Document } from "happy-dom";
 
@@ -93,6 +95,20 @@ function setSelectAt(doc: Document, index: number, value: string): void {
 const suite: TestSuite = {
   name: "ExamListPage（列表 / 分页 / 筛选）",
   cases: [
+    ["从学生试卷返回全部时清除学生筛选和游标", async () => {
+      const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/exams", component: ExamListPage }] });
+      const r = await mountPage(ParentLayout, { router, path: "/exams?kid_id=7", responses: {
+        "/api/kids": KIDS, "/api/subjects": SUBJECTS, "/api/exams": { ...FIXTURE, next_cursor: 5, has_more: true },
+      } });
+      const last = () => r.requests.filter(u => u.includes("/api/exams")).at(-1) ?? "";
+      clickButton(r.doc, "下一页");
+      await flush();
+      assertIncludes(last(), "cursor=5", "已翻页");
+      await router.push("/exams");
+      await flush();
+      assertNotIncludes(last(), "kid_id=", "返回全部");
+      assertNotIncludes(last(), "cursor=", "回到第一页");
+    }],
     ["切换筛选后旧分页和错误不能覆盖试卷列表", async () => {
       const page = { ...FIXTURE, next_cursor: 4, has_more: true };
       const r = await mountExams(page);

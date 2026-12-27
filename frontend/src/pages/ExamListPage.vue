@@ -107,7 +107,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import Button from "../components/ui/Button.vue";
 import EmptyState from "../components/EmptyState.vue";
@@ -178,9 +178,13 @@ const statusOptions: readonly SelectOption<number>[] = [
  */
 const isKidRoute = computed(() => route.meta.audience === "kid");
 
-const routeKidID = ref<number | null>(readKidQuery());
+const routeKidID = computed(readKidQuery);
 
 const kidFilter = ref<number>(routeKidID.value ?? 0);
+watch(routeKidID, id => {
+  kidFilter.value = id ?? 0;
+  applyFilters();
+});
 
 const kidOptions = computed<readonly SelectOption<number>[]>(() => [
   { value: 0, label: "孩子: 全部" },
